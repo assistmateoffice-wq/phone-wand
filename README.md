@@ -1,0 +1,21 @@
+# Phone Wand
+
+A phone prototype of the wand project: awakening and bonding, room reading through vibration, gesture spells, and two-phone duels that use near-ultrasonic sound as the spell carrier.
+
+Built for Chrome on Android. Everything is in `index.html`: no build step and no dependencies apart from one Google Font, which falls back to Georgia.
+
+## Deploy to GitHub Pages
+
+1. Create a public repository (for example `wand`).
+2. Put `index.html` (and this README) at the repository root, on the `main` branch.
+3. Go to Settings, then Pages, then Build and deployment. Set Source to "Deploy from a branch", Branch to `main`, and folder to `/ (root)`. Save.
+4. After a minute or two the site is live at `https://<username>.github.io/<repo>/`.
+
+The page must be served over HTTPS. Chrome only allows microphone access on secure origins, and Read and Duel modes need the microphone. Awaken and Cast use only the motion sensor and vibration.
+
+## First run on the phone
+
+- Open the Pages URL in Chrome and tap **Begin**, then **Allow** the microphone.
+- Turn media volume up for duels.
+- Hold the phone like a wand: screen up, top pointing forward.
+- Awaken the wand first. Cast and Duel only work once it is bonded.
