@@ -50,6 +50,12 @@ body.lumos #glow{opacity:.9}
 body.dead .stage,body.dead main{filter:grayscale(1) brightness(.55)}
 body.frozen .stage{filter:hue-rotate(160deg) saturate(.4)}
 details summary{cursor:pointer;color:var(--gold);padding:6px 0}
+#grip{display:none;margin:0 16px 8px;min-height:80px;border-radius:16px;border:2px dashed var(--line);background:#120f24;color:var(--dim);font-size:14px;align-items:center;justify-content:center;text-align:center;padding:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+#grip.show{display:flex}
+#grip.touch{border-style:solid;border-color:var(--cold);color:var(--ink)}
+#grip.firm{border-color:var(--gold);box-shadow:0 0 18px rgba(255,200,97,.35)}
+#grip.tight{border-color:var(--hit)}
+.bar{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim);margin-top:6px}.bar span:first-child{width:5.5em}
 </style>
 </head>
 <body>
@@ -77,8 +83,9 @@ details summary{cursor:pointer;color:var(--gold);padding:6px 0}
 <section id="m-cast">
   <div class="card"><h2>Casting</h2><div class="seq" id="seq"></div>
   <p class="small">Building blocks (combine up to two):</p>
-  <table><tr><td>Rise</td><td>Flick the tip up</td></tr><tr><td>Fall</td><td>Flick the tip down</td></tr><tr><td>Stab</td><td>Thrust straight forward</td></tr><tr><td>Sweep</td><td>Swing side to side</td></tr><tr><td>Twist</td><td>Roll the wand along its length</td></tr><tr><td>Hold</td><td>Go completely still after a move</td></tr></table>
-  <p class="small">Clues: light lives above you. Two stabs in a row feel like ice. A stab that ends in a twist takes things away. Order matters: the second move shapes the first. A tiny tick in the grip means you were close.</p>
+  <table><tr><td>Rise</td><td>Flick the tip up</td></tr><tr><td>Fall</td><td>Flick the tip down</td></tr><tr><td>Stab</td><td>Thrust straight forward</td></tr><tr><td>Sweep</td><td>Swing side to side</td></tr><tr><td>Twist</td><td>Roll the wand along its length</td></tr><tr><td>Hold</td><td>Go completely still after a twist</td></tr></table>
+  <p class="small"><b>Cast with intent.</b> Keep your thumb resting lightly on the grip pad at the bottom, and firm it slightly as you cast. Snap each move and finish it cleanly. Moving, dodging and waving around don't cast. The wand learns how <i>you</i> cast: if a spell fires that you didn't mean, shake the wand quickly to tell it. If one didn't fire that you meant, just do it again.</p>
+  <p class="small">Clues: light lives above you, and twice above gathers your strength. Two stabs in a row feel like ice. A stab that ends in a twist takes things away. Order matters: the second move shapes the first. A tiny tick means you were close.</p>
   <details><summary>Show every spell (for testing)</summary><table id="allSpells"></table></details></div>
   <div class="card"><p class="small">Sensitivity (raise it if gestures don't register)</p><input type="range" id="sens" min="0.6" max="1.6" step="0.05" value="1">
   <button class="btn" id="swap">Rise and fall feel swapped? Tap to fix</button></div>
@@ -90,11 +97,12 @@ details summary{cursor:pointer;color:var(--gold);padding:6px 0}
   <div class="card"><h2>Hits</h2><ul class="log" id="duelLog"><li class="small">No spells received yet.</li></ul></div>
 </section>
 <section id="m-book">
-  <div class="card"><h2>Your discoveries</h2><ul class="log" id="book"></ul></div>
-  <div class="card"><h2>Your notes</h2><textarea id="notes" placeholder="What did you notice? What worked, and in what state were you?"></textarea></div>
+  <div class="card"><h2>Your notes</h2><p class="small">Your own record: what you tried, what happened, what you think it means.</p><textarea id="notes" style="min-height:180px" placeholder="What did you notice? What worked, and in what state were you?"></textarea></div>
+  <div class="card"><h2>What the wand is learning</h2><div class="small" id="profile"></div><div id="bars"></div></div>
   <div class="card"><p class="small">In this phone version the bond uses the natural tremor of your hand as a simple signature. If someone else holds it for about 20 minutes in total, the old bond fades.</p><button class="btn" id="forget">Forget the bond (for testing)</button></div>
 </section>
 </main>
+<div id="grip">Grip: rest your thumb here</div>
 <nav id="nav"><button data-m="awaken">Awaken</button><button data-m="read">Read</button><button data-m="cast">Cast</button><button data-m="duel">Duel</button><button data-m="book">Book</button></nav>
 <div id="glow"></div><div id="flash"></div>
 <script>
@@ -117,20 +125,38 @@ function say(m){$('#msg').textContent=m}
 function pat(){const a=[];const add=(isOn,ms)=>{ms=Math.max(1,Math.round(ms));const slot=isOn?0:1;if(a.length%2===slot)a.push(ms);else if(a.length)a[a.length-1]+=ms;else a.push(0,ms)};return{on:ms=>add(true,ms),off:ms=>add(false,ms),a,total:()=>a.reduce((x,y)=>x+y,0)}}
 function rough(p,ms){let left=ms;while(left>0){const o=8+Math.random()*14;p.on(o);p.off(10+Math.random()*25);left-=o}}
 
-/* ---------- motion ---------- */
-const M={lin:[],grav:null,steadyLog:[]};let haveMotion=false;
+/* ---------- motion ----------
+   Steadiness measures only the fast, small jitter of an unsteady hand (the tremor band, roughly 5-15 Hz).
+   Big intentional movement is filtered out, so moving smoothly and fast still counts as steady. */
+const TREMOR_OK=.04,TREMOR_BAD=.4;   // m/s^2 of tremor: fully steady .. fully shaky
+const M={grav:null,lpF:null,lpS:null,trSq:0,lastT:0,steadyLog:[],linLog:[],mLog:[],shake:[],rotMag:0,linMag:0};let haveMotion=false;
 addEventListener('devicemotion',e=>{
-  let a=e.acceleration;const t=now();
-  if(!a||a.x==null){const g=e.accelerationIncludingGravity;if(!g||g.x==null)return;
-    if(!M.grav)M.grav={x:g.x,y:g.y,z:g.z};for(const k of['x','y','z'])M.grav[k]=M.grav[k]*.9+g[k]*.1;
-    a={x:g.x-M.grav.x,y:g.y-M.grav.y,z:g.z-M.grav.z}}
+  const t=now(),dt=M.lastT?Math.min(.1,(t-M.lastT)/1000):.016;M.lastT=t;
+  const g=e.accelerationIncludingGravity;let a=e.acceleration;
+  if(g&&g.x!=null){if(!M.grav)M.grav={x:g.x,y:g.y,z:g.z};const k=1-Math.exp(-2*Math.PI*.6*dt);for(const q of['x','y','z'])M.grav[q]+=k*(g[q]-M.grav[q])}
+  if(!a||a.x==null){if(!g||g.x==null)return;a={x:g.x-M.grav.x,y:g.y-M.grav.y,z:g.z-M.grav.z}}
   haveMotion=true;
-  M.lin.push([t,Math.hypot(a.x,a.y,a.z)]);while(M.lin.length&&t-M.lin[0][0]>1500)M.lin.shift();
-  const r=e.rotationRate||{};gesture(t,a,{a:r.alpha||0,b:r.beta||0,g:r.gamma||0});
+  // tremor band = difference of a ~15 Hz and a ~5 Hz low-pass of the acceleration magnitude
+  const mag=g&&g.x!=null?Math.hypot(g.x,g.y,g.z):Math.hypot(a.x,a.y,a.z);
+  if(M.lpF==null){M.lpF=M.lpS=mag}
+  M.lpF+=(1-Math.exp(-2*Math.PI*15*dt))*(mag-M.lpF);M.lpS+=(1-Math.exp(-2*Math.PI*5*dt))*(mag-M.lpS);
+  const band=M.lpF-M.lpS;M.trSq+=(1-Math.exp(-dt/.12))*(band*band-M.trSq);
+  S.rms=Math.sqrt(M.trSq);S.steady=clamp(1-(S.rms-TREMOR_OK)/(TREMOR_BAD-TREMOR_OK));
+  M.steadyLog.push([t,S.steady]);while(M.steadyLog.length&&t-M.steadyLog[0][0]>3000)M.steadyLog.shift();
+  M.linMag=Math.hypot(a.x,a.y,a.z);M.linLog.push([t,M.linMag]);while(M.linLog.length&&t-M.linLog[0][0]>2000)M.linLog.shift();
+  const r=e.rotationRate||{},rot={a:r.alpha||0,b:r.beta||0,g:r.gamma||0};M.rotMag=Math.hypot(rot.a,rot.b,rot.g);
+  shakeCheck(t,rot);
+  if(S.started&&(S.mode==='cast'||S.mode==='duel'))strokeTick(t,a,rot);
 });
-function calcSteady(t){if(M.lin.length<10)return;let s=0;for(const v of M.lin)s+=v[1]*v[1];S.rms=Math.sqrt(s/M.lin.length);S.steady=clamp(1-(S.rms-.06)/.5);
-  M.steadyLog.push([t,S.steady]);while(M.steadyLog.length&&t-M.steadyLog[0][0]>1500)M.steadyLog.shift()}
-function steadyAgo(t,ms){for(let i=M.steadyLog.length-1;i>=0;i--)if(t-M.steadyLog[i][0]>=ms)return M.steadyLog[i][1];return S.steady}
+function avgSteady(t0,t1){let s=0,n=0;for(const v of M.steadyLog)if(v[0]>=t0&&v[0]<=t1){s+=v[1];n++}return n?s/n:S.steady}
+function bodyMotion(t0,t1){let s=0,n=0;for(const v of M.linLog)if(v[0]>=t0&&v[0]<=t1){s+=v[1]*v[1];n++}return n?Math.sqrt(s/n):0}
+// a quick back-and-forth shake right after a spell means "I didn't mean that"
+function shakeCheck(t,r){
+  const v=Math.abs(r.a)>Math.abs(r.g)?r.a:r.g;
+  if(Math.abs(v)>150){const sg=Math.sign(v);const L=M.shake;if(!L.length||L[L.length-1][1]!==sg)L.push([t,sg])}
+  while(M.shake.length&&t-M.shake[0][0]>800)M.shake.shift();
+  if(M.shake.length>=4){M.shake=[];onShake(t)}
+}
 let heading=0,absSeen=false;
 addEventListener('deviceorientationabsolute',e=>{if(e.alpha!=null){absSeen=true;heading=(360-e.alpha)%360}});
 addEventListener('deviceorientation',e=>{if(!absSeen&&e.alpha!=null)heading=(360-e.alpha)%360});
@@ -228,10 +254,12 @@ async function breakthrough(){
   const fl=$('#flash');fl.style.background='radial-gradient(circle at 50% 30%,#fff8dc,#ffc861 45%,rgba(255,200,97,0) 80%)';fl.style.opacity=1;sfx('bloomChord');await wait(900);fl.style.opacity=0;
   vib([380,220,110,110,110]);sfx('heartbeat');await wait(800);
   S.bond={tremor:median(tremor)||S.rms||.1,at:Date.now()};S.offTime=0;store.set('bond',S.bond);store.set('offTime',0);
-  addBook('Awakened','The wand woke and bonded to you.');S.swell=0;breaking=false;refreshBond();say('It knows you.');
+  S.bond.v=2;store.set('bond',S.bond);S.swell=0;breaking=false;refreshBond();say('It knows you.');
 }
 function bondTick(dt){
   if(!S.bond||S.steady<.5)return;handWin.push(S.rms);if(handWin.length>150)handWin.shift();if(handWin.length<50)return;
+  // bonds made by the first version used a different steadiness measure: re-learn the owner's signature once
+  if(S.bond.v!==2){S.bond.tremor=median(handWin)||S.bond.tremor;S.bond.v=2;store.set('bond',S.bond);return}
   const ratio=median(handWin)/S.bond.tremor,off=ratio>2.4||ratio<.4;
   if(off!==S.handsOff){S.handsOff=off;if(off)sfx('unsettled');say(off?'The wand feels unsettled in these hands.':'The wand settles. It knows you.')}
   if(off){S.offTime+=dt;if(S.offTime>1200){S.bond=null;store.set('bond',null);S.progress=0;tremor=[];handWin=[];S.handsOff=false;refreshBond();say('The old bond has faded. The wand sleeps, waiting for someone new.')}}
@@ -265,8 +293,75 @@ function drawRing(){
   x.fillStyle=`hsl(${lerp(210,38,R.warmth)},90%,${25+40*R.energy}%)`;x.beginPath();x.arc(cx,cx,r1*.7*(1+(R.tension>.55?(Math.random()-.5)*.12:0)),0,7);x.fill();
 }
 
+/* ---------- grip pad (thumb on the screen stands in for the real wand's grip sensors) ---------- */
+const GR={touching:false,r:0,base:0,baseN:0,hasRadius:false,state:'none'};
+function gripRadius(tc){return Math.max(tc.radiusX||0,tc.radiusY||0)||(tc.force?tc.force*20:0)}
+function gripUpdate(e){
+  e.preventDefault();const tc=e.touches&&e.touches[0];const el=$('#grip');
+  if(!tc){GR.touching=false;GR.state='none';el.className='show';el.textContent='Grip: rest your thumb here';return}
+  GR.touching=true;const r=gripRadius(tc);if(r>0)GR.hasRadius=true;GR.r=r;
+  if(e.type==='touchstart'&&GR.baseN<5){GR.base=GR.base?GR.base*.7+r*.3:r;GR.baseN++}
+  const d=GR.base?r/GR.base-1:0;
+  GR.state=!GR.hasRadius?'light':d>.7?'tight':d>.08?'firm':'light';
+  // slowly learn the resting grip while not casting
+  if(GR.state==='light'&&GR.base&&!ST.cur)GR.base+=.02*(r-GR.base);
+  el.className='show touch'+(GR.state==='firm'?' firm':GR.state==='tight'?' tight':'');
+  el.textContent=GR.state==='tight'?'Too tight: relax your grip':GR.state==='firm'?'Firm: intent':'Resting lightly';
+}
+['touchstart','touchmove','touchend','touchcancel'].forEach(ev=>$('#grip').addEventListener(ev,gripUpdate,{passive:false}));
+function gripCue(){if(!GR.touching)return 0;if(!GR.hasRadius)return .8;return GR.state==='firm'?1:GR.state==='tight'?.4:.55}
+
+/* ---------- intent: a small personal model that learns how this wizard casts ---------- */
+const CUES=['snap','wrist','finish','grip'],CUE_NAMES={snap:'the snap of your moves',wrist:'casting from the wrist',finish:'a clean finish',grip:'your grip'};
+const W0={snap:1.6,wrist:.8,finish:1.3,grip:2,bias:-2.7,n:0};
+let IW=Object.assign({},W0,store.get('intent',{}));
+const sig=z=>1/(1+Math.exp(-z));
+function intentOf(f){return sig(CUES.reduce((z,c)=>z+IW[c]*f[c],IW.bias))}
+function threshold(){return IW.n<30?.42:.5}   // forgiving while it is still learning you
+function learn(f,y,weight){
+  const p=intentOf(f),g=.15*weight*(y-p);
+  CUES.forEach(c=>IW[c]=clamp(IW[c]+g*f[c],0,4));IW.bias=clamp(IW.bias+g,-5,0);IW.n++;store.set('intent',IW);
+}
+
+/* ---------- strokes: moves are cut where motion peaks and falls away, not where you stop ---------- */
+const ST={cur:null,last:null,pending:[],near:[],mute:0};
+function strokeTick(t,a,r){
+  const k=S.sens,sc={stab:a.y/(11*k),flick:Math.abs(r.b)/(260*k),twist:Math.abs(r.g)/(320*k),sweep:Math.abs(r.a)/(220*k)};
+  let axis='stab',m=sc.stab;for(const x of['flick','twist','sweep'])if(sc[x]>m){m=sc[x];axis=x}
+  const sign=axis==='flick'?Math.sign(r.b)||1:1;M.mLog.push([t,m]);while(M.mLog.length&&t-M.mLog[0][0]>1500)M.mLog.shift();
+  if(t<ST.mute||M.shake.length>=2){ST.cur=null;ST.pending=ST.pending.filter(c=>c.end<t-400);if(t<ST.mute)return}   // a shake is never a spell
+  const c=ST.cur;
+  if(c){
+    if(m>=1&&(axis!==c.axis||sign!==c.sign)&&m>c.peak*.6){endStroke(t,m);startStroke(t,axis,sign,m)}   // direction change = new move
+    else{if(axis===c.axis&&m>c.peak){c.peak=m;c.peakT=t}if(m<c.peak*.4||t-c.start>700)endStroke(t,m)}
+  }else{
+    const L=ST.last;if(L)L.valley=Math.min(L.valley,m);
+    const fresh=!L||axis!==L.axis||sign!==L.sign||m>Math.max(1,L.valley*1.8);
+    if(m>=1&&fresh)startStroke(t,axis,sign,m);
+    else if(m>.6&&m<1&&t-G.nearT>700&&S.bond){G.nearT=t;vib(12);sfx('near')}
+  }
+  while(ST.pending.length&&t>=ST.pending[0].evalAt)evalStroke(ST.pending.shift(),t);
+}
+function startStroke(t,axis,sign,m){ST.cur={axis,sign,start:t,peak:m,peakT:t,body:bodyMotion(t-650,t-50),grip:gripCue(),tight:GR.state==='tight'}}
+function endStroke(t,m){const c=ST.cur;ST.cur=null;c.end=t;c.drop=t-c.peakT;c.evalAt=t+250;c.grip=Math.max(c.grip,gripCue());ST.pending.push(c);ST.last={axis:c.axis,sign:c.sign,valley:m}}
+function evalStroke(c,t){
+  let q=0,n=0;for(const v of M.mLog)if(v[0]>c.end&&v[0]<=c.end+250){n++;if(v[1]<.35)q++}
+  const f={snap:clamp(1-(c.drop-60)/260),wrist:clamp(1-c.body/2.5),finish:n?q/n:.5,grip:c.grip};
+  const kind=c.axis==='flick'?((c.sign>0)!==S.swap?'rise':'fall'):c.axis;
+  const p=intentOf(f),th=threshold();c.f=f;c.p=p;c.kind=kind;
+  if(p>=th){
+    const i=ST.near.findIndex(x=>x.kind===kind&&t-x.t<3000);if(i>=0){learn(ST.near[i].f,1,1);ST.near.splice(i,1)}   // a retry means the near miss was meant
+    pushBlock(kind,t,c);
+  }else if(p>=th-.18){ST.near.push({kind,f,t});vib(12);sfx('near');$('#seq').textContent='almost: '+kind+' (intent '+Math.round(p*100)+'%)'}
+  else learn(f,0,.15);   // ordinary movement: gently learn that this is not a spell
+}
+function onShake(t){
+  if(G.lastCast&&t-G.lastCast.t<1800&&!G.lastCast.undone){G.lastCast.undone=true;G.lastCast.strokes.forEach(c=>learn(c.f,0,1));vib([15,15,15]);say('Noted. The wand will not take that as a spell next time.')}
+  G.seq=[];G.strokes=[];clearTimeout(G.timer);ST.pending=[];ST.cur=null;ST.mute=t+1200;showSeq();
+}
+
 /* ---------- gestures and spells ---------- */
-const G={last:0,seq:[],seqT:0,nearT:0,holdStart:0,timer:0,pre:1};
+const G={seq:[],strokes:[],seqT:0,nearT:0,holdStart:0,timer:0,lastCast:null};
 const SPELLS={
   'rise':{name:'Lumos',cost:0,feel:[40,40,120],fx:()=>light(true)},
   'fall':{name:'Nox',cost:0,feel:[120,40,40],fx:()=>light(false)},
@@ -277,40 +372,42 @@ const SPELLS={
   'stab sweep':{name:'Bloom bolt',cost:22,feel:[70,30,220],tone:1,boost:1.35},
   'sweep stab':{fizzle:'Spread first, then focus? It scatters. The second move shapes the first.'},
   'twist hold':{name:'Shield',cost:15,feel:[400],fx:()=>{S.shieldUntil=now()+3500}},
-  'rise hold':{name:'Gather',cost:0,feel:[60,200,60,200,60],fx:()=>{S.reserve=clamp(S.reserve+25*S.steady,0,100)}}
+  'rise rise':{name:'Gather',cost:0,feel:[60,200,60,200,60],fx:()=>{S.reserve=clamp(S.reserve+25*S.steady,0,100)}}
 };
-const SOUND={'rise':'lumos','fall':'nox','stab':'bolt','sweep':'spread','stab stab':'freeze','stab twist':'disarm','stab sweep':'bloom','twist hold':'shield','rise hold':'gather'};
+const SOUND={'rise':'lumos','fall':'nox','stab':'bolt','sweep':'spread','stab stab':'freeze','stab twist':'disarm','stab sweep':'bloom','twist hold':'shield','rise rise':'gather'};
 $('#allSpells').innerHTML=Object.entries(SPELLS).filter(([,v])=>v.name).map(([k,v])=>`<tr><td>${esc(v.name)}</td><td>${esc(k.split(' ').join(' then '))}</td></tr>`).join('');
-function gesture(t,a,r){
-  if(!S.started||(S.mode!=='cast'&&S.mode!=='duel')||t-G.last<380)return;
-  const k=S.sens,c=[['stab',a.y/(11*k)],['flick',Math.abs(r.b)/(260*k)],['twist',Math.abs(r.g)/(320*k)],['sweep',Math.abs(r.a)/(220*k)]].sort((p,q)=>q[1]-p[1]);
-  const [kind,v]=c[0];
-  if(v>=1){G.last=t;pushBlock(kind==='flick'?((r.b>0)!==S.swap?'rise':'fall'):kind,t)}
-  else if(v>.6&&t-G.nearT>700){G.nearT=t;vib(12);sfx('near')}
-}
-function pushBlock(k,t){
+const COMBO_MS=800,LONG_MS=1500;   // time after a move to add the next one (longer after a twist, so a hold can follow)
+function pushBlock(k,t,c){
   if(S.dead){vib(10);sfx('deadStone');say('Your wand is cold. Hold still and breathe to wake it.');return}
   if(t<S.frozenUntil)return;
   if(!S.bond){say('The wand is still asleep. Awaken it first.');return}
-  if(!G.seq.length)G.pre=steadyAgo(t,600);
-  G.seq.push(k);G.seqT=t;G.holdStart=0;vib(8);sfx('block');showSeq();clearTimeout(G.timer);G.timer=setTimeout(finish,(k==='twist'||k==='rise')?1500:700);
+  G.seq.push(k);G.strokes.push(c||{kind:k,p:1,start:t,end:t});G.seqT=t;G.holdStart=0;vib(8);sfx('block');showSeq();
+  clearTimeout(G.timer);G.timer=setTimeout(finish,k==='twist'?LONG_MS:COMBO_MS);
 }
 function holdCheck(t){
-  if(!G.seq.length||G.seq[G.seq.length-1]==='hold'||t-G.seqT<250)return;
-  if(S.steady>.82){G.holdStart=G.holdStart||t;if(t-G.holdStart>900){G.seq.push('hold');G.holdStart=0;vib(8);sfx('block');showSeq();clearTimeout(G.timer);G.timer=setTimeout(finish,250)}}else G.holdStart=0;
+  if(!G.seq.length||G.seq[G.seq.length-1]==='hold'||t-G.seqT<250||!SPELLS[G.seq.join(' ')+' hold'])return;
+  if(S.steady>.82&&M.rotMag<25&&M.linMag<.6){G.holdStart=G.holdStart||t;if(t-G.holdStart>900){G.seq.push('hold');G.strokes.push({kind:'hold',p:1});G.holdStart=0;vib(8);sfx('block');showSeq();clearTimeout(G.timer);G.timer=setTimeout(finish,250)}}else G.holdStart=0;
 }
-function showSeq(){$('#seq').textContent=G.seq.join(' · ')}
+function showSeq(){$('#seq').textContent=G.strokes.map(c=>c.kind+(c.f?' '+Math.round(c.p*100)+'%':'')).join(' · ')}
 function finish(){
-  const key=G.seq.join(' ');G.seq=[];showSeq();const sp=SPELLS[key];
+  const key=G.seq.join(' '),strokes=G.strokes.filter(c=>c.f);G.seq=[];G.strokes=[];showSeq();const sp=SPELLS[key];
   if(!sp){const p=pat();rough(p,160);vib(p.a);sfx('fizzle');say(key.split(' ').length>2?'Too many moves at once. Two at most.':'That shape is not a spell yet. Try another combination.');return}
   if(sp.fizzle){const p=pat();rough(p,220);vib(p.a);sfx('fizzle');say(sp.fizzle);return}
   if(S.reserve<sp.cost){vib([20,40,20]);sfx('fizzle');say('Too drained. Hold still to recover, or Gather your strength.');return}
-  const power=clamp((.45+G.pre*.9)*(S.handsOff?.5:1)*(sp.boost||1),.2,1.5);
-  S.reserve-=sp.cost;vib(G.pre<.3?[20,30,20,30,20]:sp.feel);sfx(G.pre<.3?'wobble':SOUND[key],clamp(power/1.2,.4,1));if(sp.fx)sp.fx();
+  // power: steadiness before the first move (preparation) and after the last (a settled finish), how clear the intent was,
+  // and whether the grip was relaxed. The big movement itself never counts against you.
+  const first=strokes[0],last=strokes[strokes.length-1],t=now();
+  const pre=first?avgSteady(first.start-1000,first.start-200):S.steady,post=last?avgSteady(last.end+350,last.end+650):S.steady;
+  const clear=strokes.length?strokes.reduce((s,c)=>s+c.p,0)/strokes.length:.7,tight=strokes.some(c=>c.tight);
+  const power=clamp((.45+.9*(.6*pre+.4*post))*(.75+.4*clear)*(tight?.8:1)*(S.handsOff?.5:1)*(sp.boost||1),.2,1.5);
+  const wob=pre<.3;
+  S.reserve-=sp.cost;vib(wob?[20,30,20,30,20]:sp.feel);sfx(wob?'wobble':SOUND[key],clamp(power/1.2,.4,1));if(sp.fx)sp.fx();
   if(sp.tone!=null&&S.mode==='duel'&&ac)emit(sp.tone,power,sp.tone===1&&sp.boost);
-  flash(G.pre<.3?'#8a87a8':'#ffc861',.35);
-  say(sp.name+' · power '+Math.round(power*100)+(G.pre<.3?'. A wobble: you were unsteady.':''));
-  discover(key,sp,power);
+  flash(wob?'#8a87a8':'#ffc861',.35);
+  say(sp.name+' · power '+Math.round(power*100)+(wob?'. A wobble: you were unsteady.':tight?'. Your grip was too tight.':''));
+  // learn from it: if no shake follows, these moves were meant
+  const cast={t,strokes,undone:false};G.lastCast=cast;
+  setTimeout(()=>{if(!cast.undone)strokes.forEach(c=>learn(c.f,1,.6))},1900);
 }
 let camTrack=null;
 async function light(on){
@@ -319,13 +416,12 @@ async function light(on){
   if(!on&&camTrack){try{await camTrack.applyConstraints({advanced:[{torch:false}]})}catch(e){}camTrack.stop();camTrack=null}
 }
 function flash(col,op){const f=$('#flash');f.style.background=`radial-gradient(circle at 50% 30%,${col},rgba(0,0,0,0) 70%)`;f.style.opacity=op;setTimeout(()=>f.style.opacity=0,260)}
-function discover(key,sp,power){
-  if(S.found[key])return;S.found[key]={name:sp.name,p:power,d:Date.now()};store.set('found',S.found);
-  addBook('Discovered '+sp.name,'Motion: '+key.split(' ').join(' then ')+'. Power '+Math.round(power*100)+'.');
-  setTimeout(()=>{vib([30,60,30,60,200]);sfx('discover');say('New discovery: '+sp.name)},500);
+function renderBook(){
+  const rel=CUES.map(c=>[c,IW[c]/W0[c]]).sort((x,y)=>y[1]-x[1]);
+  $('#profile').textContent=IW.n<20?'Still getting to know you. It learns from every spell you cast, every move that was just movement, and every shake that says "not that one".':
+    'From '+IW.n+' moments so far, your intent shows most in '+CUE_NAMES[rel[0][0]]+' and '+CUE_NAMES[rel[1][0]]+'.';
+  $('#bars').innerHTML=CUES.map(c=>`<div class="bar"><span>${esc(c)}</span><div class="meter"><i style="width:${Math.round(IW[c]/4*100)}%"></i></div></div>`).join('');
 }
-function addBook(title,text){S.book.unshift({title,text,d:Date.now()});S.book=S.book.slice(0,80);store.set('book',S.book);renderBook()}
-function renderBook(){$('#book').innerHTML=S.book.length?S.book.map(b=>`<li><b>${esc(b.title)}</b><br><span class="small">${esc(b.text)} · ${new Date(b.d).toLocaleDateString()}</span></li>`).join(''):'<li class="small">Nothing yet. Awaken the wand, then experiment.</li>'}
 
 /* ---------- duel: near-ultrasonic carrier ---------- */
 const FREQ={A:[17600,17850,18100,18350],B:[18700,18950,19200,19450]},TEST={A:17350,B:19700};
@@ -365,7 +461,7 @@ function applyHit(i,s){
 function frame(){
   const t=now();
   if(an){an.getFloatFrequencyData(fd);roomFeatures(t);if(S.mode==='duel')listen(t)}
-  calcSteady(t);holdCheck(t);
+  holdCheck(t);
   const o=$('#orb').style;let h=45,l=30,sc=1;
   if(S.mode==='awaken'&&!S.bond){const ph=(t/1000)%10,amt=ph<5?ph/5:1-(ph-5)/5;h=lerp(222,42,S.progress);l=8+14*S.progress+18*S.progress*amt;sc=1+.07*amt*Math.max(.2,S.progress);
     if(S.hush){l=4;sc=.92}if(S.swell){const k=clamp((t-S.swell)/1500);l=20+50*k;sc=1+.25*k}}
@@ -389,7 +485,8 @@ setInterval(()=>{
 function setMode(m){
   S.mode=m;vib(0);document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id==='m-'+m));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
-  $('#stage').classList.toggle('read-on',m==='read');G.seq=[];showSeq();
+  $('#stage').classList.toggle('read-on',m==='read');G.seq=[];G.strokes=[];ST.cur=null;ST.pending=[];showSeq();
+  $('#grip').classList.toggle('show',m==='cast'||m==='duel');
   if(m==='read'&&!readTimer)readTick();
   if((m==='read'||m==='duel')&&S.noMic){say('This needs the microphone, which is blocked here. Open the wand from a web address (https) to use it.');return}
   if(m==='awaken')say(S.bond?'Rest with your wand. It hums with your steadiness.':'Hold it loosely. Breathe slowly with the glow.');
@@ -404,7 +501,7 @@ $('#sens').oninput=e=>{S.sens=1/parseFloat(e.target.value)};
 function sndLabel(){$('#snd').textContent=S.soundOn?'Sound on':'Sound off'}
 $('#snd').onclick=()=>{S.soundOn=!S.soundOn;store.set('sound',S.soundOn);if(sfxOut)sfxOut.gain.value=S.soundOn?.6:0;sndLabel();sfx('block')};sndLabel();
 $('#swap').onclick=()=>{S.swap=!S.swap;store.set('swap',S.swap);say('Rise and fall swapped.')};
-$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);S.progress=0;tremor=[];handWin=[];S.handsOff=false;refreshBond();say('The bond is gone. The wand sleeps.')};
+$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);IW=Object.assign({},W0);store.set('intent',IW);S.progress=0;tremor=[];handWin=[];S.handsOff=false;refreshBond();renderBook();say('The bond is gone. The wand sleeps.')};
 const notes=$('#notes');notes.value=store.get('notes','');notes.oninput=()=>store.set('notes',notes.value);
 let lock=null;async function keepAwake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.started)keepAwake()});
