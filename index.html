@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0a14">
+<title>Phone Wand</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Phone Wand prototype v1. Night-sky wand world: deep violet ground, gold for magic, cold blue for guarded/frozen. */
+:root{--bg:#0b0a14;--panel:#16142a;--ink:#efeaff;--dim:#a8a2cc;--gold:#ffc861;--cold:#7cc0ff;--hit:#ff5c7a;--line:#2b2752}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,Roboto,sans-serif;display:flex;flex-direction:column;overflow-x:hidden;-webkit-tap-highlight-color:transparent}
+header{padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 6px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+h1{font:600 22px/1.1 Cinzel,Georgia,serif;margin:0}
+h2{font:600 18px/1.2 Cinzel,Georgia,serif;margin:14px 0 6px}
+.chip{font-size:13px;padding:4px 10px;border-radius:99px;background:var(--panel);color:var(--dim);white-space:nowrap}
+.chip.on{background:var(--gold);color:#1a1206}
+.res{padding:0 16px 4px;display:flex;gap:10px;align-items:center;font-size:13px;color:var(--dim)}
+.meter{flex:1;height:8px;border-radius:9px;background:#24204a;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
+.meter.cold i{background:var(--cold)}
+.stage{padding:4px 16px 0;text-align:center}
+.orb{width:min(52vw,220px);aspect-ratio:1;margin:6px auto;border-radius:50%;background:radial-gradient(circle at 50% 46%,hsl(var(--h,230) 95% calc(var(--l,10) * 1%)) 0%,hsl(var(--h,230) 70% 9%) 52%,transparent 71%);transform:scale(var(--s,1));transition:transform .1s linear}
+canvas#ring{display:none;width:min(60vw,240px);aspect-ratio:1;margin:6px auto}
+.read-on .orb{display:none}.read-on canvas#ring{display:block}
+#msg{min-height:2.9em;color:var(--dim);font-size:15px;margin:2px 0 6px}
+main{flex:1;overflow-y:auto;padding:0 16px 18px}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}
+.btn{display:block;width:100%;min-height:48px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 16px system-ui,sans-serif;margin-top:10px}
+.btn.gold{background:var(--gold);color:#1a1206;border:0}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row .btn{flex:1}
+.btn.sel{outline:2px solid var(--gold)}
+nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line);background:#0e0c1c;padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{background:none;border:0;color:var(--dim);font:600 13px system-ui,sans-serif;min-height:54px}
+nav button.on{color:var(--gold)}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:7px 4px;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--gold);white-space:nowrap}
+.small{font-size:13px;color:var(--dim)}
+.seq{font:600 17px system-ui,sans-serif;color:var(--gold);min-height:1.5em}
+ul.log{list-style:none;padding:0;margin:0}ul.log li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+textarea{width:100%;min-height:90px;background:#100e20;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:16px system-ui,sans-serif}
+input[type=range]{width:100%;accent-color:var(--gold)}
+#glow{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 35%,#fffbe8 0%,#ffd98a 35%,rgba(255,200,97,0) 75%);transition:opacity .6s}
+body.lumos #glow{opacity:.9}
+#flash{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .25s}
+body.dead .stage,body.dead main{filter:grayscale(1) brightness(.55)}
+body.frozen .stage{filter:hue-rotate(160deg) saturate(.4)}
+details summary{cursor:pointer;color:var(--gold);padding:6px 0}
+</style>
+</head>
+<body>
+<header><h1>Phone Wand</h1><span class="chip" id="bondChip">Dormant</span></header>
+<div class="res"><span>Reserve</span><div class="meter"><i id="resBar"></i></div><span>Steady</span><div class="meter cold"><i id="stBar"></i></div></div>
+<div class="stage" id="stage"><div class="orb" id="orb"></div><canvas id="ring"></canvas><div id="msg">Tap Begin to wake the sensors.</div></div>
+<main>
+<section id="m-start" class="on">
+  <div class="card">
+    <h2>Before you begin</h2>
+    <p class="small">Use Chrome on Android. The wand uses the motion sensor, the vibration motor, the microphone and the speaker. Turn media volume up for duels. Hold the phone like a wand: screen up, top of the phone pointing forward.</p>
+    <button class="btn gold" id="begin">Begin</button>
+    <p class="small" id="startErr"></p>
+  </div>
+</section>
+<section id="m-awaken">
+  <div class="card"><h2>Awakening</h2><p class="small">Hold the phone loosely, sit comfortably, and breathe slowly with the glow, about six breaths a minute. Think of something that makes you happy. Steadiness fills the wand. Jolts and forcing make it pull back. It takes a minute or two.</p>
+  <div class="res" style="padding:0"><span>Awakening</span><div class="meter"><i id="awBar"></i></div></div></div>
+  <div class="card small" id="bondInfo"></div>
+</section>
+<section id="m-read">
+  <div class="card"><h2>Reading the room</h2><p class="small">Turn slowly in place and feel the grip. Fast pulses mean high energy, slow rolling pulses mean calm. Rough, jittery buzzing means tension, smooth pulses mean relaxed. A long pulse first means you face the strongest spot. A quick double tap means something there changed since you last pointed at it. The ring shows the room around you; gold marks the strongest spot.</p>
+  <p class="small">Phone version: it reads sound only (loudness, how much it varies, how sharp it is), and a phone microphone is barely directional, so the direction effects are rough.</p></div>
+</section>
+<section id="m-cast">
+  <div class="card"><h2>Casting</h2><div class="seq" id="seq"></div>
+  <p class="small">Building blocks (combine up to two):</p>
+  <table><tr><td>Rise</td><td>Flick the tip up</td></tr><tr><td>Fall</td><td>Flick the tip down</td></tr><tr><td>Stab</td><td>Thrust straight forward</td></tr><tr><td>Sweep</td><td>Swing side to side</td></tr><tr><td>Twist</td><td>Roll the wand along its length</td></tr><tr><td>Hold</td><td>Go completely still after a move</td></tr></table>
+  <p class="small">Clues: light lives above you. Two stabs in a row feel like ice. A stab that ends in a twist takes things away. Order matters: the second move shapes the first. A tiny tick in the grip means you were close.</p>
+  <details><summary>Show every spell (for testing)</summary><table id="allSpells"></table></details></div>
+  <div class="card"><p class="small">Sensitivity (raise it if gestures don't register)</p><input type="range" id="sens" min="0.6" max="1.6" step="0.05" value="1">
+  <button class="btn" id="swap">Rise and fall feel swapped? Tap to fix</button></div>
+</section>
+<section id="m-duel">
+  <div class="card"><h2>Duel</h2><p class="small">Two phones, each on a different channel. Spells travel as near-ultrasonic sound, so they are physical: distance weakens them, and a hand over the microphone or your body in the way blocks them. Stand a few meters apart.</p>
+  <div class="row"><button class="btn" id="chA">Channel A</button><button class="btn" id="chB">Channel B</button></div>
+  <button class="btn" id="test">Test the link</button><p class="small" id="testOut"></p></div>
+  <div class="card"><h2>Hits</h2><ul class="log" id="duelLog"><li class="small">No spells received yet.</li></ul></div>
+</section>
+<section id="m-book">
+  <div class="card"><h2>Your discoveries</h2><ul class="log" id="book"></ul></div>
+  <div class="card"><h2>Your notes</h2><textarea id="notes" placeholder="What did you notice? What worked, and in what state were you?"></textarea></div>
+  <div class="card"><p class="small">In this phone version the bond uses the natural tremor of your hand as a simple signature. If someone else holds it for about 20 minutes in total, the old bond fades.</p><button class="btn" id="forget">Forget the bond (for testing)</button></div>
+</section>
+</main>
+<nav id="nav"><button data-m="awaken">Awaken</button><button data-m="read">Read</button><button data-m="cast">Cast</button><button data-m="duel">Duel</button><button data-m="book">Book</button></nav>
+<div id="glow"></div><div id="flash"></div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const now=()=>performance.now();
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[s.length>>1]:0};
+const store={get(k,d){try{const v=localStorage.getItem('pw_'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('pw_'+k,JSON.stringify(v))}catch(e){}}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const S={mode:'start',started:false,bond:store.get('bond',null),offTime:store.get('offTime',0),book:store.get('book',[]),found:store.get('found',{}),
+  reserve:100,steady:0,rms:0,progress:0,frozenUntil:0,dead:false,deadHold:0,shieldUntil:0,ch:store.get('ch','A'),swap:store.get('swap',false),sens:1,handsOff:false};
+
+function vib(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
+function say(m){$('#msg').textContent=m}
+// vibration pattern builder: keeps on/off alternation valid
+function pat(){const a=[];const add=(isOn,ms)=>{ms=Math.max(1,Math.round(ms));const slot=isOn?0:1;if(a.length%2===slot)a.push(ms);else if(a.length)a[a.length-1]+=ms;else a.push(0,ms)};return{on:ms=>add(true,ms),off:ms=>add(false,ms),a,total:()=>a.reduce((x,y)=>x+y,0)}}
+function rough(p,ms){let left=ms;while(left>0){const o=8+Math.random()*14;p.on(o);p.off(10+Math.random()*25);left-=o}}
+
+/* ---------- motion ---------- */
+const M={lin:[],grav:null,steadyLog:[]};let haveMotion=false;
+addEventListener('devicemotion',e=>{
+  let a=e.acceleration;const t=now();
+  if(!a||a.x==null){const g=e.accelerationIncludingGravity;if(!g||g.x==null)return;
+    if(!M.grav)M.grav={x:g.x,y:g.y,z:g.z};for(const k of['x','y','z'])M.grav[k]=M.grav[k]*.9+g[k]*.1;
+    a={x:g.x-M.grav.x,y:g.y-M.grav.y,z:g.z-M.grav.z}}
+  haveMotion=true;
+  M.lin.push([t,Math.hypot(a.x,a.y,a.z)]);while(M.lin.length&&t-M.lin[0][0]>1500)M.lin.shift();
+  const r=e.rotationRate||{};gesture(t,a,{a:r.alpha||0,b:r.beta||0,g:r.gamma||0});
+});
+function calcSteady(t){if(M.lin.length<10)return;let s=0;for(const v of M.lin)s+=v[1]*v[1];S.rms=Math.sqrt(s/M.lin.length);S.steady=clamp(1-(S.rms-.06)/.5);
+  M.steadyLog.push([t,S.steady]);while(M.steadyLog.length&&t-M.steadyLog[0][0]>1500)M.steadyLog.shift()}
+function steadyAgo(t,ms){for(let i=M.steadyLog.length-1;i>=0;i--)if(t-M.steadyLog[i][0]>=ms)return M.steadyLog[i][1];return S.steady}
+let heading=0,absSeen=false;
+addEventListener('deviceorientationabsolute',e=>{if(e.alpha!=null){absSeen=true;heading=(360-e.alpha)%360}});
+addEventListener('deviceorientation',e=>{if(!absSeen&&e.alpha!=null)heading=(360-e.alpha)%360});
+
+/* ---------- audio ---------- */
+let ac,an,fd,td;
+async function initAudio(){
+  ac=new(window.AudioContext||window.webkitAudioContext)();
+  const mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const src=ac.createMediaStreamSource(mic);an=ac.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=0;src.connect(an);
+  fd=new Float32Array(an.frequencyBinCount);td=new Float32Array(an.fftSize);
+}
+const binOf=f=>Math.round(f*an.fftSize/ac.sampleRate);
+function lvl(f){const b=binOf(f);return Math.max(fd[b-1],fd[b],fd[b+1])}
+const R={db:[],cent:0,energy:0,tension:0,warmth:.5};
+function roomFeatures(t){
+  an.getFloatTimeDomainData(td);let s=0;for(let i=0;i<td.length;i++)s+=td[i]*td[i];
+  R.db.push([t,10*Math.log10(s/td.length+1e-10)]);while(R.db.length&&t-R.db[0][0]>1500)R.db.shift();
+  const bw=ac.sampleRate/an.fftSize;let num=0,den=0;for(let b=Math.ceil(80/bw);b<8000/bw;b++){const p=Math.pow(10,fd[b]/10);num+=p*b*bw;den+=p}
+  if(den)R.cent=lerp(R.cent,num/den,.1);
+}
+function roomSummary(){const v=R.db.map(x=>x[1]);if(!v.length)return;const m=v.reduce((a,b)=>a+b)/v.length;const sd=Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length);
+  R.energy=clamp((m+62)/40);R.tension=clamp(clamp(sd/9)*.65+clamp((R.cent-900)/2500)*.35);R.warmth=clamp(1-R.tension*1.1+(R.energy>.3&&R.energy<.75?.15:0))}
+
+/* ---------- awakening and bond ---------- */
+let lastHint=0,pulled=0,breaking=false,tremor=[],handWin=[],saveT=0;
+function awakenTick(dt,t){
+  if(breaking)return;
+  if(!haveMotion){say('No motion sensor found. Open this in Chrome on an Android phone.');return}
+  const st=S.steady;
+  if(st>.68){S.progress+=dt/75;tremor.push(S.rms)}
+  else if(st>.35)S.progress-=dt/400;
+  else if(t-pulled>1500){S.progress-=.12;pulled=t;vib([15,25,15,25,15]);say("The wand pulls back. Don't force it.")}
+  S.progress=clamp(S.progress);
+  if(t-lastHint>1000){lastHint=t;const ph=(t/1000)%10,inhale=ph<5,k=S.progress;
+    if(k>.03||st>.68){const amt=inhale?ph/5:1-(ph-5)/5;const p=pat();const ms=lerp(20,170,k)*amt+12;if(st>.68)p.on(ms);else rough(p,ms);vib(p.a)}
+    if(t-pulled>2500)say(k<.03?'Hold it loosely. Breathe slowly with the glow.':inhale?'Breathe in…':'Breathe out…')}
+  if(S.progress>=1)breakthrough();
+}
+async function breakthrough(){
+  breaking=true;vib(0);say('');S.hush=true;await wait(1600);S.hush=false;
+  S.swell=now();vib([30,120,50,100,70,80,100,60,140,40,200,30,320]);await wait(1500);
+  const fl=$('#flash');fl.style.background='radial-gradient(circle at 50% 30%,#fff8dc,#ffc861 45%,rgba(255,200,97,0) 80%)';fl.style.opacity=1;await wait(900);fl.style.opacity=0;
+  vib([380,220,110,110,110]);await wait(800);
+  S.bond={tremor:median(tremor)||S.rms||.1,at:Date.now()};S.offTime=0;store.set('bond',S.bond);store.set('offTime',0);
+  addBook('Awakened','The wand woke and bonded to you.');S.swell=0;breaking=false;refreshBond();say('It knows you.');
+}
+function bondTick(dt){
+  if(!S.bond||S.steady<.5)return;handWin.push(S.rms);if(handWin.length>150)handWin.shift();if(handWin.length<50)return;
+  const ratio=median(handWin)/S.bond.tremor,off=ratio>2.4||ratio<.4;
+  if(off!==S.handsOff){S.handsOff=off;say(off?'The wand feels unsettled in these hands.':'The wand settles. It knows you.')}
+  if(off){S.offTime+=dt;if(S.offTime>1200){S.bond=null;store.set('bond',null);S.progress=0;tremor=[];handWin=[];S.handsOff=false;refreshBond();say('The old bond has faded. The wand sleeps, waiting for someone new.')}}
+  else S.offTime=Math.max(0,S.offTime-dt*2);
+  if(now()-saveT>5000){saveT=now();store.set('offTime',S.offTime)}
+}
+function refreshBond(){const c=$('#bondChip');c.textContent=S.bond?'Bonded':'Dormant';c.classList.toggle('on',!!S.bond);
+  $('#bondInfo').textContent=S.bond?'Your wand is awake and bonded to you since '+new Date(S.bond.at).toLocaleDateString()+'. Rest here with it and it will hum in rhythm with you.':'The wand has not chosen anyone yet.'}
+
+/* ---------- reading the room ---------- */
+const bins=Array(18).fill(null);let readTimer=null;
+function readTick(){
+  readTimer=null;if(S.mode!=='read'||!an)return;roomSummary();const t=now(),b=Math.floor(heading/20)%18,cur={e:R.energy,x:R.tension,w:R.warmth,ts:t};
+  const p=pat(),prev=bins[b];let best=-1,bv=.25;
+  bins.forEach((v,i)=>{if(v&&t-v.ts<20000&&v.e>bv){bv=v.e;best=i}});S.best=best;
+  if(best===b&&bv>.3){p.on(230);p.off(90)}
+  if(prev&&t-prev.ts>4000&&Math.abs(prev.e-cur.e)+Math.abs(prev.x-cur.x)>.3){p.on(20);p.off(70);p.on(20);p.off(140);say('Something changed in this direction.')}
+  bins[b]=cur;
+  const period=lerp(950,230,R.energy),onMs=lerp(25,150,R.energy);
+  while(p.total()<1400){if(R.tension>.55||S.handsOff)rough(p,onMs);else p.on(onMs);p.off(Math.max(40,period-onMs))}
+  vib(p.a);readTimer=setTimeout(readTick,1500);
+}
+function drawRing(){
+  const c=$('#ring'),W=c.clientWidth;if(!W)return;const d=devicePixelRatio||1;if(c.width!==W*d){c.width=W*d;c.height=W*d}
+  const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,W,W);const cx=W/2,r1=W*.22,r2=W*.47,t=now();
+  for(let i=0;i<18;i++){const v=bins[i];const a0=(i*20-heading-90-9)*Math.PI/180,a1=a0+18*Math.PI/180;
+    x.beginPath();x.arc(cx,cx,r2,a0,a1);x.arc(cx,cx,r1,a1,a0,true);x.closePath();
+    if(v&&t-v.ts<20000){const h=lerp(210,38,v.w);x.fillStyle=`hsla(${h},85%,${30+35*v.e}%,${.35+.6*v.e})`}else x.fillStyle='#1b1834';x.fill();
+    if(i===S.best){x.lineWidth=3;x.strokeStyle='#ffc861';x.stroke()}}
+  x.fillStyle='#ffc861';x.beginPath();x.moveTo(cx,cx-r2-2);x.lineTo(cx-8,cx-r1+4);x.lineTo(cx+8,cx-r1+4);x.closePath();x.globalAlpha=.85;x.fill();x.globalAlpha=1;
+  x.fillStyle=`hsl(${lerp(210,38,R.warmth)},90%,${25+40*R.energy}%)`;x.beginPath();x.arc(cx,cx,r1*.7*(1+(R.tension>.55?(Math.random()-.5)*.12:0)),0,7);x.fill();
+}
+
+/* ---------- gestures and spells ---------- */
+const G={last:0,seq:[],seqT:0,nearT:0,holdStart:0,timer:0,pre:1};
+const SPELLS={
+  'rise':{name:'Lumos',cost:0,feel:[40,40,120],fx:()=>light(true)},
+  'fall':{name:'Nox',cost:0,feel:[120,40,40],fx:()=>light(false)},
+  'stab':{name:'Focus bolt',cost:12,feel:[90],tone:0},
+  'sweep':{name:'Spread wave',cost:16,feel:[260],tone:1},
+  'stab stab':{name:'Freeze',cost:20,feel:[60,50,60],tone:3},
+  'stab twist':{name:'Disarm',cost:26,feel:[30,30,30,30,160],tone:2},
+  'stab sweep':{name:'Bloom bolt',cost:22,feel:[70,30,220],tone:1,boost:1.35},
+  'sweep stab':{fizzle:'Spread first, then focus? It scatters. The second move shapes the first.'},
+  'twist hold':{name:'Shield',cost:15,feel:[400],fx:()=>{S.shieldUntil=now()+3500}},
+  'rise hold':{name:'Gather',cost:0,feel:[60,200,60,200,60],fx:()=>{S.reserve=clamp(S.reserve+25*S.steady,0,100)}}
+};
+$('#allSpells').innerHTML=Object.entries(SPELLS).filter(([,v])=>v.name).map(([k,v])=>`<tr><td>${esc(v.name)}</td><td>${esc(k.split(' ').join(' then '))}</td></tr>`).join('');
+function gesture(t,a,r){
+  if(!S.started||(S.mode!=='cast'&&S.mode!=='duel')||t-G.last<380)return;
+  const k=S.sens,c=[['stab',a.y/(11*k)],['flick',Math.abs(r.b)/(260*k)],['twist',Math.abs(r.g)/(320*k)],['sweep',Math.abs(r.a)/(220*k)]].sort((p,q)=>q[1]-p[1]);
+  const [kind,v]=c[0];
+  if(v>=1){G.last=t;pushBlock(kind==='flick'?((r.b>0)!==S.swap?'rise':'fall'):kind,t)}
+  else if(v>.6&&t-G.nearT>700){G.nearT=t;vib(12)}
+}
+function pushBlock(k,t){
+  if(S.dead){vib(10);say('Your wand is cold. Hold still and breathe to wake it.');return}
+  if(t<S.frozenUntil)return;
+  if(!S.bond){say('The wand is still asleep. Awaken it first.');return}
+  if(!G.seq.length)G.pre=steadyAgo(t,600);
+  G.seq.push(k);G.seqT=t;G.holdStart=0;vib(8);showSeq();clearTimeout(G.timer);G.timer=setTimeout(finish,(k==='twist'||k==='rise')?1500:700);
+}
+function holdCheck(t){
+  if(!G.seq.length||G.seq[G.seq.length-1]==='hold'||t-G.seqT<250)return;
+  if(S.steady>.82){G.holdStart=G.holdStart||t;if(t-G.holdStart>900){G.seq.push('hold');G.holdStart=0;vib(8);showSeq();clearTimeout(G.timer);G.timer=setTimeout(finish,250)}}else G.holdStart=0;
+}
+function showSeq(){$('#seq').textContent=G.seq.join(' · ')}
+function finish(){
+  const key=G.seq.join(' ');G.seq=[];showSeq();const sp=SPELLS[key];
+  if(!sp){const p=pat();rough(p,160);vib(p.a);say(key.split(' ').length>2?'Too many moves at once. Two at most.':'That shape is not a spell yet. Try another combination.');return}
+  if(sp.fizzle){const p=pat();rough(p,220);vib(p.a);say(sp.fizzle);return}
+  if(S.reserve<sp.cost){vib([20,40,20]);say('Too drained. Hold still to recover, or Gather your strength.');return}
+  const power=clamp((.45+G.pre*.9)*(S.handsOff?.5:1)*(sp.boost||1),.2,1.5);
+  S.reserve-=sp.cost;vib(G.pre<.3?[20,30,20,30,20]:sp.feel);if(sp.fx)sp.fx();
+  if(sp.tone!=null&&S.mode==='duel'&&ac)emit(sp.tone,power,sp.tone===1&&sp.boost);
+  flash(G.pre<.3?'#8a87a8':'#ffc861',.35);
+  say(sp.name+' · power '+Math.round(power*100)+(G.pre<.3?'. A wobble: you were unsteady.':''));
+  discover(key,sp,power);
+}
+let camTrack=null;
+async function light(on){
+  document.body.classList.toggle('lumos',on);
+  if(on&&!camTrack){try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});camTrack=s.getVideoTracks()[0];await camTrack.applyConstraints({advanced:[{torch:true}]})}catch(e){if(camTrack){camTrack.stop();camTrack=null}}}
+  if(!on&&camTrack){try{await camTrack.applyConstraints({advanced:[{torch:false}]})}catch(e){}camTrack.stop();camTrack=null}
+}
+function flash(col,op){const f=$('#flash');f.style.background=`radial-gradient(circle at 50% 30%,${col},rgba(0,0,0,0) 70%)`;f.style.opacity=op;setTimeout(()=>f.style.opacity=0,260)}
+function discover(key,sp,power){
+  if(S.found[key])return;S.found[key]={name:sp.name,p:power,d:Date.now()};store.set('found',S.found);
+  addBook('Discovered '+sp.name,'Motion: '+key.split(' ').join(' then ')+'. Power '+Math.round(power*100)+'.');
+  setTimeout(()=>{vib([30,60,30,60,200]);say('New discovery: '+sp.name)},500);
+}
+function addBook(title,text){S.book.unshift({title,text,d:Date.now()});S.book=S.book.slice(0,80);store.set('book',S.book);renderBook()}
+function renderBook(){$('#book').innerHTML=S.book.length?S.book.map(b=>`<li><b>${esc(b.title)}</b><br><span class="small">${esc(b.text)} · ${new Date(b.d).toLocaleDateString()}</span></li>`).join(''):'<li class="small">Nothing yet. Awaken the wand, then experiment.</li>'}
+
+/* ---------- duel: near-ultrasonic carrier ---------- */
+const FREQ={A:[17600,17850,18100,18350],B:[18700,18950,19200,19450]},TEST={A:17350,B:19700};
+const NAMES=['Focus bolt','Spread wave','Disarm','Freeze'];
+function emit(i,power,long){
+  const f=typeof i==='number'&&i<10?FREQ[S.ch][i]:i;if(ac.state!=='running')ac.resume();
+  const o=ac.createOscillator(),g=ac.createGain(),T=ac.currentTime,dur=(i===1||long)?.5:.28,peak=clamp(.2+.8*power/1.5,.2,1);
+  o.frequency.value=f;g.gain.setValueAtTime(0,T);g.gain.linearRampToValueAtTime(peak,T+.025);g.gain.setValueAtTime(peak,T+dur-.025);g.gain.linearRampToValueAtTime(0,T+dur);
+  o.connect(g).connect(ac.destination);o.start(T);o.stop(T+dur+.03);
+}
+const L={floor:{},on:{},peak:{},start:{},cool:{}};
+function listen(t){
+  const other=S.ch==='A'?'B':'A',fs=[...FREQ[other],TEST[other]];
+  fs.forEach((f,i)=>{const v=lvl(f);if(L.floor[f]==null)L.floor[f]=v;const ex=v-L.floor[f],tonal=v-Math.max(lvl(f+140),lvl(f-140))>10;
+    if(ex>16&&tonal){if(!L.on[f]){L.on[f]=true;L.start[f]=t;L.peak[f]=ex}else L.peak[f]=Math.max(L.peak[f],ex)}
+    else{if(L.on[f]){L.on[f]=false;if(t-L.start[f]>60&&t>(L.cool[f]||0)){L.cool[f]=t+350;received(i,L.peak[f])}}L.floor[f]=lerp(L.floor[f],v,.02)}});
+}
+function received(i,ex){
+  if(i===4){$('#testOut').textContent='Heard your partner: signal '+Math.round(ex)+' dB above the room. '+(ex>30?'Strong link.':ex>22?'Good link.':'Weak: move closer or raise the volume.');vib([20,40,20]);return}
+  applyHit(i,clamp((ex-16)/28,.1,1));
+}
+const hits=[];
+function applyHit(i,s){
+  const t=now(),shield=t<S.shieldUntil;if(shield)s*=.4;let note='';
+  flash(i===3?'#7cc0ff':'#ff5c7a',.25+.45*s);
+  if(i===0){vib(Math.round(60+140*s));S.reserve=clamp(S.reserve-12*s,0,100)}
+  if(i===1){vib(Math.round(120+220*s));S.reserve=clamp(S.reserve-9*s,0,100)}
+  if(i===3&&s>.2){S.frozenUntil=t+1200+1800*s;vib(0);note='frozen'}
+  if(i===2){if(s<.3||shield){vib([25,25,25]);note='glanced off'}else if(S.steady>.85){vib([30,30,30,30]);note='you held your wand';say('You held your wand!')}
+    else{S.dead=true;S.deadHold=0;vib(480);note='disarmed';say('Disarmed. Your wand has gone cold and heavy. Hold still and breathe to wake it.')}}
+  if(shield){vib([20,20,20,20,20]);note=(note?note+', ':'')+'shield softened it'}
+  hits.unshift(`${NAMES[i]} · strength ${Math.round(s*100)}${note?' · '+note:''}`);hits.length=Math.min(hits.length,8);
+  $('#duelLog').innerHTML=hits.map(h=>`<li>${esc(h)}</li>`).join('');
+}
+
+/* ---------- loops and UI ---------- */
+function frame(){
+  const t=now();
+  if(an){an.getFloatFrequencyData(fd);roomFeatures(t);if(S.mode==='duel')listen(t)}
+  calcSteady(t);holdCheck(t);
+  const o=$('#orb').style;let h=45,l=30,sc=1;
+  if(S.mode==='awaken'&&!S.bond){const ph=(t/1000)%10,amt=ph<5?ph/5:1-(ph-5)/5;h=lerp(222,42,S.progress);l=8+14*S.progress+18*S.progress*amt;sc=1+.07*amt*Math.max(.2,S.progress);
+    if(S.hush){l=4;sc=.92}if(S.swell){const k=clamp((t-S.swell)/1500);l=20+50*k;sc=1+.25*k}}
+  else if(S.mode==='awaken'){const ph=(t/1000)%10,amt=ph<5?ph/5:1-(ph-5)/5;l=20+25*S.steady*amt;sc=1+.05*amt}
+  else{l=12+30*(S.reserve/100);if(S.handsOff){h=260;sc=1+(Math.random()-.5)*.05}}
+  if(t<S.shieldUntil){h=200;l=45}
+  o.setProperty('--h',h);o.setProperty('--l',l);o.setProperty('--s',sc);
+  document.body.classList.toggle('dead',S.dead);document.body.classList.toggle('frozen',t<S.frozenUntil);
+  $('#resBar').style.width=S.reserve+'%';$('#stBar').style.width=S.steady*100+'%';$('#awBar').style.width=(S.bond?100:S.progress*100)+'%';
+  if(S.mode==='read')drawRing();
+  requestAnimationFrame(frame);
+}
+setInterval(()=>{
+  if(!S.started)return;const dt=.2,t=now();
+  if(S.bond&&!G.seq.length)S.reserve=clamp(S.reserve+dt*(1+5*S.steady)*(S.handsOff?.5:1),0,100);
+  if(S.dead){if(S.steady>.8){S.deadHold+=dt;if(S.deadHold>=2.5){S.dead=false;S.deadHold=0;vib([40,60,40]);say('Your wand stirs again.')}}else S.deadHold=0}
+  if(S.mode==='awaken'&&!S.bond)awakenTick(dt,t);
+  if(S.mode==='awaken'&&S.bond&&Math.round(t/200)%50===0){vib(Math.round(20+60*S.steady))}
+  bondTick(dt);
+},200);
+function setMode(m){
+  S.mode=m;vib(0);document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id==='m-'+m));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  $('#stage').classList.toggle('read-on',m==='read');G.seq=[];showSeq();
+  if(m==='read'&&!readTimer)readTick();
+  if((m==='read'||m==='duel')&&S.noMic){say('This needs the microphone, which is blocked here. Open the wand from a web address (https) to use it.');return}
+  if(m==='awaken')say(S.bond?'Rest with your wand. It hums with your steadiness.':'Hold it loosely. Breathe slowly with the glow.');
+  if(m==='cast'||m==='duel')say(S.bond?'Cast with gestures. Steadiness before a move makes it stronger.':'The wand is still asleep. Awaken it first.');
+  if(m==='book')renderBook();
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{if(S.started)setMode(b.dataset.m)});
+function chSel(){$('#chA').classList.toggle('sel',S.ch==='A');$('#chB').classList.toggle('sel',S.ch==='B')}
+$('#chA').onclick=()=>{S.ch='A';store.set('ch','A');chSel()};$('#chB').onclick=()=>{S.ch='B';store.set('ch','B');chSel()};
+$('#test').onclick=()=>{if(ac){emit(TEST[S.ch],1.5);$('#testOut').textContent='Sent a test tone on channel '+S.ch+'. Your partner should see it on their screen.'}};
+$('#sens').oninput=e=>{S.sens=1/parseFloat(e.target.value)};
+$('#swap').onclick=()=>{S.swap=!S.swap;store.set('swap',S.swap);say('Rise and fall swapped.')};
+$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);S.progress=0;tremor=[];handWin=[];S.handsOff=false;refreshBond();say('The bond is gone. The wand sleeps.')};
+const notes=$('#notes');notes.value=store.get('notes','');notes.oninput=()=>store.set('notes',notes.value);
+let lock=null;async function keepAwake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.started)keepAwake()});
+$('#begin').onclick=async()=>{
+  const err=$('#startErr');err.textContent='';
+  if(!window.isSecureContext){err.textContent='This page needs a secure address (https) to use the microphone and sensors.';return}
+  try{await initAudio()}catch(e){S.noMic=true}
+  vib([30,60,30]);keepAwake();S.started=true;refreshBond();chSel();renderBook();
+  setMode(S.bond?'cast':'awaken');
+  if(S.noMic)say('Microphone blocked here, so Read and Duel are off. Awaken and Cast still work.');
+  setTimeout(()=>{if(!haveMotion)say('No motion data yet. Move the phone a little. If nothing changes, this browser blocks the motion sensor here too.')},2500);
+};
+refreshBond();renderBook();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
