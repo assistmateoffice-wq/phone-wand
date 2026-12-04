@@ -19,3 +19,7 @@ The page must be served over HTTPS. Chrome only allows microphone access on secu
 - Turn media volume up for duels.
 - Hold the phone like a wand: screen up, top pointing forward.
 - Awaken the wand first. Cast and Duel only work once it is bonded.
+
+## Sigils (v4)
+
+Spells you discover can be sealed with your own sigil from the Book. The sigil is a shape you trace in the air with the phone's tip while holding the grip pad, made once by tracing it three times. A sealed spell casts 20% stronger and still answers when you are a little unsettled. Sealing needs you steady before you trace. Nothing else changed from v3.

@@ -41,7 +41,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:7px 4px;bord
 td:first-child{color:var(--gold);white-space:nowrap}
 .small{font-size:13px;color:var(--dim)}
 .seq{font:600 17px system-ui,sans-serif;color:var(--gold);min-height:1.5em}
-ul.log{list-style:none;padding:0;margin:0}ul.log li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+ul.log{list-style:none;padding:0;margin:0}.sealBtn{float:right;padding:4px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 13px system-ui,sans-serif}.sealed{float:right;color:#ffc861;font-size:13px}ul.log li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 textarea{width:100%;min-height:90px;background:#100e20;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:16px system-ui,sans-serif}
 input[type=range]{width:100%;accent-color:var(--gold)}
 #glow{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 35%,#fffbe8 0%,#ffd98a 35%,rgba(255,200,97,0) 75%);transition:opacity .6s}
@@ -82,12 +82,13 @@ details summary{cursor:pointer;color:var(--gold);padding:6px 0}
   <p class="small">Phone version: it reads sound only (loudness, how much it varies, how sharp it is), and a phone microphone is barely directional, so the direction effects are rough.</p></div>
 </section>
 <section id="m-cast">
+  <div class="card" id="sealBox" hidden><h2>Sigil</h2><p class="small" id="sealText"></p><button class="btn" id="sealCancel">Cancel</button></div>
   <div class="card"><h2>Casting</h2><div class="seq" id="seq"></div>
   <p class="small"><b>How to cast:</b> press and hold the pad at the bottom to open a spell. Make your moves. Release to cast. Releasing with no moves does nothing, and moves made without holding never cast.</p>
   <p class="small">The six moves:</p>
   <table><tr><td>Rise</td><td>Flick the tip up</td></tr><tr><td>Fall</td><td>Flick the tip down</td></tr><tr><td>Stab</td><td>Thrust straight forward</td></tr><tr><td>Sweep</td><td>Swing side to side</td></tr><tr><td>Twist</td><td>Roll the wand along its length</td></tr><tr><td>Hold</td><td>Go completely still for a second after a move</td></tr></table>
   <p class="small"><b>Every move has a meaning.</b> The first move is the action: a stab strikes, a sweep reaches wide, a rise raises, a fall lowers, a twist turns things around. The second move shapes it: a stab sharpens, a sweep widens, a rise strengthens, a fall softens, a twist reverses, a hold makes it linger. Repeating a move takes it to its extreme. Work out what a combination should do, then try it.</p>
-  <p class="small">Snap each move and stop cleanly; steadiness before and after makes a spell stronger. Keep your thumb light: pressing hard weakens the spell. If a spell fires that you didn't mean, shake the wand quickly to tell it.</p>
+  <p class="small">Spells you discover can be sealed with your own sigil from the Book. Snap each move and stop cleanly; steadiness before and after makes a spell stronger. Keep your thumb light: pressing hard weakens the spell. If a spell fires that you didn't mean, shake the wand quickly to tell it.</p>
   <details><summary>Show the foundation spells</summary><table id="allSpells"></table></details></div>
   <div class="card"><p class="small">Sensitivity (raise it if gestures don't register)</p><input type="range" id="sens" min="0.6" max="1.6" step="0.05" value="1">
   <button class="btn" id="swap">Rise and fall feel swapped? Tap to fix</button></div>
@@ -101,6 +102,7 @@ details summary{cursor:pointer;color:var(--gold);padding:6px 0}
 <section id="m-book">
   <div class="card"><h2>Your notes</h2><p class="small">Your own record: what you tried, what happened, what you think it means.</p><textarea id="notes" style="min-height:180px" placeholder="What did you notice? What worked, and in what state were you?"></textarea></div>
   <div class="card"><h2>Spells your wand has answered</h2><ul class="log" id="known"></ul></div>
+  <div class="card"><h2>Your sigil</h2><p class="small">Seal a spell you discovered with your own sigil. A sealed spell casts stronger and still answers when you are a little unsettled. Sealing needs you steady before you trace.</p><p class="small" id="sigilState"></p><button class="btn" id="makeSigil">Make my sigil</button></div>
   <div class="card"><h2>What the wand is learning</h2><div class="small" id="profile"></div><div id="bars"></div></div>
   <div class="card"><p class="small">In this phone version the bond uses the natural tremor of your hand as a simple signature. If someone else holds it for about 20 minutes in total, the old bond fades.</p><button class="btn" id="forget">Forget the bond (for testing)</button></div>
 </section>
@@ -148,7 +150,7 @@ addEventListener('devicemotion',e=>{
   M.steadyLog.push([t,S.steady]);while(M.steadyLog.length&&t-M.steadyLog[0][0]>3000)M.steadyLog.shift();
   M.linMag=Math.hypot(a.x,a.y,a.z);M.linLog.push([t,M.linMag]);while(M.linLog.length&&t-M.linLog[0][0]>2000)M.linLog.shift();
   const r=e.rotationRate||{},rot={a:r.alpha||0,b:r.beta||0,g:r.gamma||0};M.rotMag=Math.hypot(rot.a,rot.b,rot.g);
-  shakeCheck(t,rot);
+  if(SEAL.rec)sealTick(t,dt,rot);else shakeCheck(t,rot);
   if(S.started&&(S.mode==='cast'||S.mode==='duel'))strokeTick(t,a,rot);
 });
 function avgSteady(t0,t1){let s=0,n=0;for(const v of M.steadyLog)if(v[0]>=t0&&v[0]<=t1){s+=v[1];n++}return n?s/n:S.steady}
@@ -220,6 +222,8 @@ const SFX={
   breath(inhale,k){noise(4.8,{type:'lowpass',f0:inhale?300:900,f1:inhale?900:300,q:.5,vol:.02+.05*k,attack:2})},
   swell(){tone(55,110,1.5,{vol:.25,attack:1.2});noise(1.5,{vol:.08,type:'lowpass',f0:200,f1:3000,q:.5,attack:1.2})},
   bloomChord(){[392,494,587,784].forEach((f,i)=>bell(f,{vol:.1,at:i*.05,dur:2}))},
+  sealChord(){[349,440,523].forEach((f,i)=>bell(f,{vol:.06,at:i*.03,dur:.8}));[262,330,392,523].forEach((f,i)=>bell(f,{vol:.07,at:.5+i*.04,dur:2.4}));tone(131,131,2.2,{vol:.1,at:.5,attack:.3})},
+  sealFail(){tone(330,196,1.1,{vol:.08,attack:.05});noise(.8,{vol:.03,type:'lowpass',f0:900,f1:200,q:.5,attack:.05})},
   heartbeat(){[0,.22].forEach(a=>tone(70,45,.18,{vol:.35,at:a,attack:.005}))},
   unsettled(){tone(300,280,.5,{vol:.08});tone(317,290,.5,{vol:.08})},
   centered(){bell(988,{vol:.06,dur:.5})},
@@ -323,14 +327,14 @@ const GR={touching:false,r:0,base:0,hasRadius:false,state:'none',t0:0};
 function gripRadius(tc){return Math.max(tc.radiusX||0,tc.radiusY||0)||(tc.force?tc.force*20:0)}
 function gripUpdate(e){
   e.preventDefault();const tc=e.touches&&e.touches[0];const el=$('#grip'),t=now();
-  if(!tc){if(GR.touching){GR.touching=false;GR.state='none';castRelease(t)}el.className='show';el.textContent='Press and hold to open a spell. Release to cast.';return}
+  if(!tc){if(GR.touching){GR.touching=false;GR.state='none';if(SEAL.rec)sealRelease(t);else castRelease(t)}el.className='show';el.textContent=SEAL.mode?'Press and hold, trace your sigil, release.':'Press and hold to open a spell. Release to cast.';return}
   const r=gripRadius(tc);if(r>0)GR.hasRadius=true;GR.r=r;
-  if(e.type==='touchstart'||!GR.touching){GR.touching=true;GR.t0=t;GR.base=r;if(!CAST.open)castOpen(t)}
+  if(e.type==='touchstart'||!GR.touching){GR.touching=true;GR.t0=t;GR.base=r;if(SEAL.mode)sealPress(t);else if(!CAST.open)castOpen(t)}
   else if(t-GR.t0<120&&r)GR.base=Math.min(GR.base||r,r);   // your light touch at the start is the baseline
   const d=GR.base?r/GR.base-1:0;
   GR.state=!GR.hasRadius?'light':d>.7?'tight':d>.08?'firm':'light';
   el.className='show touch'+(GR.state==='firm'?' firm':GR.state==='tight'?' tight':'');
-  el.textContent=GR.state==='tight'?'Too tight: relax your grip':'Spell open: make your moves, then release';
+  el.textContent=GR.state==='tight'?'Too tight: relax your grip':SEAL.rec?'Tracing your sigil: release when it is done':'Spell open: make your moves, then release';
 }
 ['touchstart','touchmove','touchend','touchcancel'].forEach(ev=>$('#grip').addEventListener(ev,gripUpdate,{passive:false}));
 function gripCue(){if(!GR.touching)return 0;if(!GR.hasRadius)return .8;return GR.state==='firm'?1:GR.state==='tight'?.4:.75}
@@ -497,7 +501,7 @@ function holdCheckCast(t){
 
 /* ---------- free casting (Master): the wand trusts your intent without the hold ---------- */
 const G={seq:[],strokes:[],seqT:0,nearT:0,holdStart:0,timer:0,lastCast:null};
-function freeCasting(){return S.bond&&!CAST.open&&!CAST.openT&&effLevel()>=2}
+function freeCasting(){return S.bond&&!CAST.open&&!CAST.openT&&!SEAL.mode&&effLevel()>=2}
 function freeStroke(c,t){
   const th=threshold();
   if(c.p>=th){G.seq.push(c.kind);G.strokes.push(c);G.seqT=t;vib(8);sfx('block');$('#seq').textContent=G.seq.join(' · ');
@@ -518,11 +522,13 @@ function castSpell(kinds,strokes,how){
   if(bound&&key!=='twist twist'){if(S.dead){vib(10);sfx('deadStone');say('Your wand is cold. Hold still and breathe, or turn back the binding.')}else say('Frozen. Only a double turn can break it.');return}
   if(n>4)return fizzle('Too many moves for any spell.',n);
   const lvl=effLevel(),allowed=maxMoves();
+  const sp=resolveSpell(kinds),sealed=!!(sp&&!sp.fizzle&&!sp.guardian&&isSealed(sp.name));
   if(n>allowed){
     const couldIf=STATS.mastery>=n-2&&STATS.sharp>=.7;
-    return fizzle(couldIf?'You are too unsettled for a spell that long right now. Calm yourself first.':'That is more than the wand can hold right now.',n);
+    // a sealed spell still answers when you are a little unsettled (one level of slack)
+    if(!(sealed&&couldIf&&n<=allowed+1))
+      return fizzle(couldIf?'You are too unsettled for a spell that long right now. Calm yourself first.':'That is more than the wand can hold right now.',n);
   }
-  const sp=resolveSpell(kinds);
   if(!sp)return fizzle(n>=3?'Those moves do not hold together as a spell.':'That shape is not a spell yet.',n);
   if(sp.fizzle)return fizzle(sp.fizzle,n);
   // power: steadiness before the first move and after the last, quality of the moves, a relaxed grip, mastery and sharpness
@@ -530,16 +536,16 @@ function castSpell(kinds,strokes,how){
   const pre=first?avgSteady(first.start-1000,first.start-200):S.steady,post=last?avgSteady(last.end+350,last.end+650):S.steady;
   const q=real.length?real.reduce((s,c)=>s+c.p,0)/real.length:.8,tight=real.some(c=>c.tight);
   const boost=1+[0,.15,.3][effMastery()]*STATS.sharp,charged=t<S.chargeUntil?1.25:1;
-  let power=clamp((.45+.9*(.6*pre+.4*post))*(.75+.4*q)*(tight?.8:1)*(S.handsOff?.5:1)*boost*charged*(sp.pm||1),.2,1.5);
+  let power=clamp((.45+.9*(.6*pre+.4*post))*(.75+.4*q)*(tight?.8:1)*(S.handsOff?.5:1)*boost*charged*(sp.pm||1)*(sealed?1.2:1),.2,1.5);
   if(charged>1)S.chargeUntil=0;
   if(sp.guardian)return castGuardian(sp,{pre,q,tight,real,how,n});
   if(S.reserve<sp.cost){vib([20,40,20]);sfx('fizzle');say('Too drained. Hold still to recover, or cast Gather.');return}
-  const wob=pre<.3;
+  const wob=pre<(sealed?.18:.3);
   S.reserve=clamp(S.reserve-sp.cost+(sp.gain||0),0,100);
   vib(wob?[20,30,20,30,20]:sp.feel);sfx(wob?'wobble':sp.snd,clamp(power/1.2,.4,1));
   applyEffect(sp,power);
   flash(wob?'#8a87a8':'#ffc861',.35);
-  say(sp.name+' · power '+Math.round(power*100)+(wob?'. A wobble: you were unsteady.':tight?'. Your grip was too tight.':''));
+  say(sp.name+(sealed?' ✦':'')+' · power '+Math.round(power*100)+(wob?'. A wobble: you were unsteady.':tight?'. Your grip was too tight.':''));
   afterCast(sp,{pre,q,real,n,power,how});
 }
 function afterCast(sp,{pre,q,real,n,power}){
@@ -558,6 +564,72 @@ function discoveryMoment(sp){
   vib(0);S.hushUntil=now()+350;
   setTimeout(()=>{vib([10,80,14,60,18,45,24,30,32,20,44,15,60]);sfx('discovery');S.discoverUntil=now()+6500;say('A new spell answered you: '+sp.name+'.')},350);
 }
+
+/* ---------- sigils: seal a spell you discovered with a shape only you trace ----------
+   Your sigil is a shape traced in the air with the tip while holding the pad. You make it once (three times the same),
+   then trace it to seal a discovered spell. A sealed spell casts 20% stronger and still answers when you are a
+   little unsettled. Sealing needs steadiness before you trace. */
+const SEAL={mode:null,spell:null,rec:null,traces:[],pre:1};
+const isSealed=n=>!!store.get('sealed',{})[n];
+function spellByName(n){for(const k in BASE){const e=BASE[k];if(e.name&&(n===e.name||n.endsWith(' '+e.name)))return e}return null}
+function sealable(n){return !FOUNDATION.includes(n)&&!n.startsWith('Guardian')}
+function sealBegin(mode,spell){
+  setMode('cast');Object.assign(SEAL,{mode,spell,rec:null,traces:[]});
+  $('#sealBox').hidden=false;$('#grip').textContent='Press and hold, trace your sigil, release.';sealPrompt();
+}
+function sealPrompt(extra){
+  const m=SEAL.mode==='make'?'Make your sigil: press and hold, trace a shape of your own in the air with the tip, then release. Trace the same shape three times ('+(SEAL.traces.length+1)+' of 3).'
+    :'Seal '+SEAL.spell+': settle, then press and hold and trace your sigil the way you made it. Release when it is done.';
+  $('#sealText').textContent=(extra?extra+' ':'')+m;say(extra||(SEAL.mode==='make'?'Make your sigil.':'Seal '+SEAL.spell+'.'));
+}
+function sealCancel(){SEAL.mode=null;SEAL.spell=null;SEAL.rec=null;SEAL.traces=[];const b=$('#sealBox');if(b)b.hidden=true}
+function sealPress(t){if(!S.bond){say('The wand is still asleep. Awaken it first.');return}
+  SEAL.pre=avgSteady(t-1000,t-150);SEAL.rec={t0:t,x:0,y:0,pts:[[0,0]]};vib(15);sfx('open')}
+function sealTick(t,dt,r){const R=SEAL.rec;R.x+=r.a*dt;R.y+=r.b*dt*(S.swap?-1:1);R.pts.push([R.x,R.y])}
+function sigilPath(pts){
+  let len=0;for(let i=1;i<pts.length;i++)len+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);
+  if(len<80)return null;
+  const N=32,step=len/(N-1),out=[pts[0].slice()];let acc=0,q=pts.slice();
+  for(let i=1;i<q.length&&out.length<N;i++){const a=q[i-1],b=q[i],d=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if(acc+d>=step&&d>0){const u=(step-acc)/d,np=[a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1])];out.push(np);q.splice(i,0,np);acc=0}else acc+=d}
+  while(out.length<N)out.push(q[q.length-1].slice());
+  const cx=out.reduce((s,p)=>s+p[0],0)/N,cy=out.reduce((s,p)=>s+p[1],0)/N;
+  const xs=out.map(p=>p[0]),ys=out.map(p=>p[1]),sz=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))||1;
+  return out.map(p=>[(p[0]-cx)/sz,(p[1]-cy)/sz]);
+}
+const sigilDist=(a,b)=>a.reduce((s,p,i)=>s+Math.hypot(p[0]-b[i][0],p[1]-b[i][1]),0)/a.length;
+function sealRelease(t){
+  const R=SEAL.rec;SEAL.rec=null;if(!R||!SEAL.mode)return;
+  const path=t-R.t0>=400?sigilPath(R.pts):null;
+  if(!path){vib(20);sfx('fizzle');sealPrompt('Too small to read. Trace a bigger shape, at least a hand-span with the tip.');return}
+  if(SEAL.mode==='make'){
+    SEAL.traces.push(path);vib(10);sfx('holdTick');
+    if(SEAL.traces.length<3){sealPrompt('Again.');return}
+    const T=SEAL.traces,d=[sigilDist(T[0],T[1]),sigilDist(T[0],T[2]),sigilDist(T[1],T[2])];
+    if(Math.max(...d)>.3){SEAL.traces=[];vib([30,60,30]);sfx('sealFail');sealPrompt('Those three were too different. Trace the same shape each time, starting again.');return}
+    const avg=T[0].map((p,i)=>[(p[0]+T[1][i][0]+T[2][i][0])/3,(p[1]+T[1][i][1]+T[2][i][1])/3]);
+    const tol=clamp(1.7*(d[0]+d[1]+d[2])/3,.2,.3);store.set('sigil',{pts:avg,tol,at:Date.now()});
+    vib([40,80,60]);sfx('discover');
+    if(SEAL.spell){SEAL.mode='seal';SEAL.traces=[];sealPrompt('Your sigil is set.')}
+    else{sealCancel();say('Your sigil is set. It is yours alone. Seal a discovered spell from the Book.');renderBook()}
+    return}
+  // sealing
+  const sg=store.get('sigil',null);if(!sg){SEAL.mode='make';sealPrompt();return}
+  const d=sigilDist(path,sg.pts),calm=SEAL.pre>=.5;
+  if(d<=sg.tol&&calm){
+    const name=SEAL.spell,sp=spellByName(name)||{};const sealed=store.get('sealed',{});sealed[name]=Date.now();store.set('sealed',sealed);sealCancel();
+    vib([70,130,110,600,70,130,110]);sfx('heartbeat');setTimeout(()=>sfx('heartbeat'),850);
+    setTimeout(()=>{sfx('sealChord');bloom()},1700);
+    setTimeout(()=>{if(sp.snd)sfx(sp.snd,.7);if(sp.feel)vib(sp.feel);say('Sealed. '+name+' is yours.')},2700);
+  }else{
+    vib(25);sfx('sealFail');
+    sealPrompt(!calm?"The seal didn't take. Settle first, then trace it.":"The seal didn't take. Trace your sigil the way you made it.");
+  }
+}
+// the glow blooms outward from one point
+function bloom(){const f=$('#flash'),t0=now();S.bloomUntil=t0+1600;f.style.transition='none';
+  (function step(){const k=clamp((now()-t0)/1100);f.style.background=`radial-gradient(circle at 50% 30%,#fff1c4 0%,#ffc861 ${Math.round(2+30*k)}%,rgba(0,0,0,0) ${Math.round(4+70*k)}%)`;f.style.opacity=k<.6?.95:.95*(1-(k-.6)/.4);
+    if(k<1)requestAnimationFrame(step);else{f.style.opacity=0;f.style.transition=''}})()}
 
 /* ---------- what spells do ---------- */
 function protectFor(factor,secs){const t=now();if(!S.prot||S.prot.until<t||factor<S.prot.factor)S.prot={factor,until:t+secs*1000}}
@@ -648,7 +720,11 @@ function renderBook(){
     'From '+IW.n+' moments so far, your moves show most in '+CUE_NAMES[rel[0][0]]+' and '+CUE_NAMES[rel[1][0]]+'.';
   $('#bars').innerHTML=CUES.map(c=>`<div class="bar"><span>${esc(c)}</span><div class="meter"><i style="width:${Math.round(IW[c]/4*100)}%"></i></div></div>`).join('');
   const known=Object.keys(store.get('known',{}));
-  $('#known').innerHTML=known.length?known.map(n=>`<li>${esc(n)}</li>`).join(''):'<li class="small">None yet.</li>';
+  const sealedAll=store.get('sealed',{}),hasSigil=!!store.get('sigil',null);
+  $('#known').innerHTML=known.length?known.map((n,i)=>`<li>${esc(n)}${!sealable(n)?'':sealedAll[n]?' <span class="sealed">✦ sealed</span>':` <button class="sealBtn" data-i="${i}">Seal</button>`}</li>`).join(''):'<li class="small">None yet.</li>';
+  document.querySelectorAll('.sealBtn').forEach(b=>b.onclick=()=>{const n=known[+b.dataset.i];sealBegin(store.get('sigil',null)?'seal':'make',n)});
+  $('#sigilState').textContent=hasSigil?'Your sigil is made. Tap Seal beside a spell you discovered to seal it.':'You have not made your sigil yet. It is a shape you trace in the air, known only to you and your wand.';
+  $('#makeSigil').textContent=hasSigil?'Remake my sigil':'Make my sigil';
 }
 
 /* ---------- duel: near-ultrasonic carrier ---------- */
@@ -700,6 +776,7 @@ function frame(){
   if(S.prot&&t<S.prot.until){h=200;l=45}
   if(guardianActive()){h=190;l=Math.max(l,40);sc*=1+.03*Math.sin(t/300)}
   if(t<(S.hushUntil||0)){l=4;sc=.92}
+  if(t<(S.bloomUntil||0)){const k=(S.bloomUntil-t)/1600;h=45;l=Math.max(l,25+40*k);sc*=1+.12*k}
   if(t<(S.discoverUntil||0)){const k=(S.discoverUntil-t)/6500;l=30+20*Math.abs(Math.sin(t/(k>.8?150:700)));h=50}
   o.setProperty('--h',h);o.setProperty('--l',l);o.setProperty('--s',sc);
   document.body.classList.toggle('dead',S.dead);document.body.classList.toggle('frozen',t<S.frozenUntil);
@@ -723,7 +800,7 @@ function setMode(m){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
   $('#stage').classList.toggle('read-on',m==='read');
   // switching screens cancels anything half-cast, silently
-  castCancel();GR.touching=false;clearTimeout(G.timer);G.seq=[];G.strokes=[];ST.cur=null;ST.pending=[];$('#seq').textContent='';
+  castCancel();sealCancel();GR.touching=false;clearTimeout(G.timer);G.seq=[];G.strokes=[];ST.cur=null;ST.pending=[];$('#seq').textContent='';
   $('#grip').classList.toggle('show',m==='cast'||m==='duel');
   if(m==='read'&&!readTimer)readTick();
   if((m==='read'||m==='duel')&&S.noMic){say('This needs the microphone, which is blocked here. Open the wand from a web address (https) to use it.');return}
@@ -739,7 +816,9 @@ $('#sens').oninput=e=>{S.sens=1/parseFloat(e.target.value)};
 function sndLabel(){$('#snd').textContent=S.soundOn?'Sound on':'Sound off'}
 $('#snd').onclick=()=>{S.soundOn=!S.soundOn;store.set('sound',S.soundOn);if(sfxOut)sfxOut.gain.value=S.soundOn?.6:0;sndLabel();sfx('block')};sndLabel();
 $('#swap').onclick=()=>{S.swap=!S.swap;store.set('swap',S.swap);say('Rise and fall swapped.')};
-$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);IW=Object.assign({},W0);store.set('intent',IW);STATS=Object.assign({},ST8,{casts:[],clean:{},reached:[false,false,false]});store.set('stats',STATS);store.set('known',{});S.progress=0;tremor=[];handWin=[];S.handsOff=false;S.guardian=null;refreshBond();renderBook();say('The bond is gone. The wand sleeps.')};
+$('#makeSigil').onclick=()=>{if(!S.started)return;if(!S.bond){say('The wand is still asleep. Awaken it first.');return}sealBegin('make',null)};
+$('#sealCancel').onclick=()=>{sealCancel();say('Sealing cancelled.');$('#grip').textContent='Press and hold to open a spell. Release to cast.'};
+$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);IW=Object.assign({},W0);store.set('intent',IW);STATS=Object.assign({},ST8,{casts:[],clean:{},reached:[false,false,false]});store.set('stats',STATS);store.set('known',{});store.set('sealed',{});store.set('sigil',null);sealCancel();S.progress=0;tremor=[];handWin=[];S.handsOff=false;S.guardian=null;refreshBond();renderBook();say('The bond is gone. The wand sleeps.')};
 const notes=$('#notes');notes.value=store.get('notes','');notes.oninput=()=>store.set('notes',notes.value);
 let lock=null;async function keepAwake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.started)keepAwake()});
