@@ -23,3 +23,7 @@ The page must be served over HTTPS. Chrome only allows microphone access on secu
 ## Sigils (v4)
 
 Spells you discover can be sealed with your own sigil from the Book. The sigil is a shape you trace in the air with the phone's tip while holding the grip pad, made once by tracing it three times. A sealed spell casts 20% stronger and still answers when you are a little unsettled. Sealing needs you steady before you trace. Nothing else changed from v3.
+
+## The bond (v5)
+
+Awakening begins the bond; after that the wand keeps learning you from several signs at once (the strength and rhythm of your hand's tremor, how you hold the phone, your thumb's touch on the pad, and how you cast). The better it knows you, the more easily your spells come. It passes to another wizard only after about 45 hours of their active use (around a month and a half), faster if they won it by disarming you and kept it. Resting on a table or in a pocket never counts, and the wand never falls asleep on its own. Nothing else changed from v4.

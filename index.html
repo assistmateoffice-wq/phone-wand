@@ -104,7 +104,7 @@ details summary{cursor:pointer;color:var(--gold);padding:6px 0}
   <div class="card"><h2>Spells your wand has answered</h2><ul class="log" id="known"></ul></div>
   <div class="card"><h2>Your sigil</h2><p class="small">Seal a spell you discovered with your own sigil. A sealed spell casts stronger and still answers when you are a little unsettled. Sealing needs you steady before you trace.</p><p class="small" id="sigilState"></p><button class="btn" id="makeSigil">Make my sigil</button></div>
   <div class="card"><h2>What the wand is learning</h2><div class="small" id="profile"></div><div id="bars"></div></div>
-  <div class="card"><p class="small">In this phone version the bond uses the natural tremor of your hand as a simple signature. If someone else holds it for about 20 minutes in total, the old bond fades.</p><button class="btn" id="forget">Forget the bond (for testing)</button></div>
+  <div class="card"><p class="small" id="bondDepth"></p><p class="small">The bond grows over months: the wand learns your hand and the way you cast, and your spells come more easily as it does. It passes to another wizard only slowly, after about 45 hours of their real use (around a month and a half). Winning it in a duel speeds that up, but only if they keep it. Resting on a table or in a pocket never counts.</p><button class="btn" id="forget">Forget the bond (for testing)</button></div>
 </section>
 </main>
 <div id="grip">Press and hold to open a spell. Release to cast.</div>
@@ -121,7 +121,7 @@ const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[s.length>>1]:
 const store={get(k,d){try{const v=localStorage.getItem('pw_'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('pw_'+k,JSON.stringify(v))}catch(e){}}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-const S={mode:'start',started:false,bond:store.get('bond',null),offTime:store.get('offTime',0),book:store.get('book',[]),found:store.get('found',{}),
+const S={mode:'start',started:false,bond:store.get('bond',null),book:store.get('book',[]),found:store.get('found',{}),
   reserve:100,steady:0,rms:0,progress:0,frozenUntil:0,dead:false,deadHold:0,shieldUntil:0,ch:store.get('ch','A'),swap:store.get('swap',false),sens:1,handsOff:false,soundOn:store.get('sound',true)};
 
 function vib(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
@@ -134,7 +134,7 @@ function rough(p,ms){let left=ms;while(left>0){const o=8+Math.random()*14;p.on(o
    Steadiness measures only the fast, small jitter of an unsteady hand (the tremor band, roughly 5-15 Hz).
    Big intentional movement is filtered out, so moving smoothly and fast still counts as steady. */
 const TREMOR_OK=.04,TREMOR_BAD=.4;   // m/s^2 of tremor: fully steady .. fully shaky
-const M={grav:null,lpF:null,lpS:null,trSq:0,lastT:0,steadyLog:[],linLog:[],mLog:[],shake:[],rotMag:0,linMag:0};let haveMotion=false;
+const M={zc:0,bandPos:false,rotLP:5,grav:null,lpF:null,lpS:null,trSq:0,lastT:0,steadyLog:[],linLog:[],mLog:[],shake:[],rotMag:0,linMag:0};let haveMotion=false;
 addEventListener('devicemotion',e=>{
   const t=now(),dt=M.lastT?Math.min(.1,(t-M.lastT)/1000):.016;M.lastT=t;
   const g=e.accelerationIncludingGravity;let a=e.acceleration;
@@ -145,11 +145,11 @@ addEventListener('devicemotion',e=>{
   const mag=g&&g.x!=null?Math.hypot(g.x,g.y,g.z):Math.hypot(a.x,a.y,a.z);
   if(M.lpF==null){M.lpF=M.lpS=mag}
   M.lpF+=(1-Math.exp(-2*Math.PI*15*dt))*(mag-M.lpF);M.lpS+=(1-Math.exp(-2*Math.PI*5*dt))*(mag-M.lpS);
-  const band=M.lpF-M.lpS;M.trSq+=(1-Math.exp(-dt/.12))*(band*band-M.trSq);
+  const band=M.lpF-M.lpS;if((band>0)!==M.bandPos){M.zc++;M.bandPos=band>0}M.trSq+=(1-Math.exp(-dt/.12))*(band*band-M.trSq);
   S.rms=Math.sqrt(M.trSq);S.steady=clamp(1-(S.rms-TREMOR_OK)/(TREMOR_BAD-TREMOR_OK));
   M.steadyLog.push([t,S.steady]);while(M.steadyLog.length&&t-M.steadyLog[0][0]>3000)M.steadyLog.shift();
   M.linMag=Math.hypot(a.x,a.y,a.z);M.linLog.push([t,M.linMag]);while(M.linLog.length&&t-M.linLog[0][0]>2000)M.linLog.shift();
-  const r=e.rotationRate||{},rot={a:r.alpha||0,b:r.beta||0,g:r.gamma||0};M.rotMag=Math.hypot(rot.a,rot.b,rot.g);
+  const r=e.rotationRate||{},rot={a:r.alpha||0,b:r.beta||0,g:r.gamma||0};M.rotMag=Math.hypot(rot.a,rot.b,rot.g);M.rotLP+=(1-Math.exp(-dt))*(M.rotMag-M.rotLP);
   if(SEAL.rec)sealTick(t,dt,rot);else shakeCheck(t,rot);
   if(S.started&&(S.mode==='cast'||S.mode==='duel'))strokeTick(t,a,rot);
 });
@@ -222,6 +222,7 @@ const SFX={
   breath(inhale,k){noise(4.8,{type:'lowpass',f0:inhale?300:900,f1:inhale?900:300,q:.5,vol:.02+.05*k,attack:2})},
   swell(){tone(55,110,1.5,{vol:.25,attack:1.2});noise(1.5,{vol:.08,type:'lowpass',f0:200,f1:3000,q:.5,attack:1.2})},
   bloomChord(){[392,494,587,784].forEach((f,i)=>bell(f,{vol:.1,at:i*.05,dur:2}))},
+  attune(){tone(98,98,2,{vol:.12,attack:.7});[392,494,587].forEach((f,i)=>bell(f,{vol:.05,at:.6+i*.25,dur:1.6}))},
   sealChord(){[349,440,523].forEach((f,i)=>bell(f,{vol:.06,at:i*.03,dur:.8}));[262,330,392,523].forEach((f,i)=>bell(f,{vol:.07,at:.5+i*.04,dur:2.4}));tone(131,131,2.2,{vol:.1,at:.5,attack:.3})},
   sealFail(){tone(330,196,1.1,{vol:.08,attack:.05});noise(.8,{vol:.03,type:'lowpass',f0:900,f1:200,q:.5,attack:.05})},
   heartbeat(){[0,.22].forEach(a=>tone(70,45,.18,{vol:.35,at:a,attack:.005}))},
@@ -260,21 +261,79 @@ async function breakthrough(){
   S.swell=now();sfx('swell');vib([30,120,50,100,70,80,100,60,140,40,200,30,320]);await wait(1500);
   const fl=$('#flash');fl.style.background='radial-gradient(circle at 50% 30%,#fff8dc,#ffc861 45%,rgba(255,200,97,0) 80%)';fl.style.opacity=1;sfx('bloomChord');await wait(900);fl.style.opacity=0;
   vib([380,220,110,110,110]);sfx('heartbeat');await wait(800);
-  S.bond={tremor:median(tremor)||S.rms||.1,at:Date.now()};S.offTime=0;store.set('bond',S.bond);store.set('offTime',0);
-  S.bond.v=2;store.set('bond',S.bond);S.swell=0;breaking=false;refreshBond();say('It knows you.');
+  S.bond=newBond(median(tremor)||S.rms||.1);store.set('bond',S.bond);bwReset();
+  S.swell=0;breaking=false;refreshBond();say('It knows you.');
 }
+/* ---------- the bond: it learns you over months, and passes to another wizard only slowly ----------
+   Awakening only begins the bond. Every time you hold the wand, it learns more of you from several signs at once:
+   the strength and rhythm of your hand's tremor, how you hold it, your thumb's touch on the pad, and how you cast.
+   It learns you on calm days and tired ones, so one sign being off never makes it doubt you. It needs many minutes
+   of clear, consistent evidence across several signs before it decides another wizard is holding it.
+   Only real handling counts: a phone resting on a table, or in a pocket, is held by no one.
+   Transfer: about 45 hours of another wizard actively using the wand (about 1.5 months at an hour a day) before
+   it chooses them. Until then it stays yours, strange in their hands. Winning it by disarming you speeds this up,
+   but only if they take it and keep using it. Holding it again yourself slowly wins it back. */
+const TRANSFER_S=45*3600,DEPTH_S=25*3600,WIN_S=20,WON_MS=7*864e5,WATCH_MS=15*60e3;
+const FEAT_FLOOR={amp:.25,freq:.8,pitch:12,roll:12,thumb:.15,move:.2,snap:40};
+let BW=null;
+function bwReset(){BW={t:0,idle:0,rms:[],zc:0,lastZc:M.zc,pitch:[],roll:[],thumb:[],move:[],snap:[]}}
+function newBond(tr){const B={v:3,at:Date.now(),tremor:tr,owner:{},rival:{},ownerS:0,tOther:0,strange:0,pa:{},ms:{},wonUntil:0,watchUntil:0};profUpdate(B.owner,'amp',Math.log(tr));return B}
+function migrateBond(B){Object.assign(B,{v:3,owner:{},rival:{},ownerS:2*3600,tOther:0,strange:0,pa:{},ms:{},wonUntil:0,watchUntil:0});profUpdate(B.owner,'amp',Math.log(B.tremor||.1));store.set('bond',B);store.set('offTime',null)}
+function profUpdate(P,f,x){const st=P[f]||(P[f]={m:x,v:0,n:0});st.n++;const a=1/Math.min(st.n,400),d=x-st.m;st.m+=a*d;st.v=(1-a)*(st.v+a*d*d)}
+function profDist(P,F){let sum=0,k=0;for(const f in F){const st=P[f];if(!st||st.n<8)continue;const z=(F[f]-st.m)/Math.sqrt(st.v+FEAT_FLOOR[f]**2);sum+=Math.min(z*z,9);k++}return{D:k?sum/k:0,k}}
+const depthOf=B=>B?1-Math.exp(-B.ownerS/DEPTH_S):0;
+// your personal trigger levels: as the wand comes to know your moves, it meets them partway (never below 82% of the default)
+function paOf(axis){const B=S.bond;if(!B||B.v!==3||S.handsOff)return 1;const p=B.pa[axis];if(!p||p.n<10)return 1;return 1+(clamp(Math.exp(p.m)*.55,.82,1)-1)*depthOf(B)}
+function bondPower(){const B=S.bond;if(!B||B.v!==3)return S.handsOff?.5:1;const share=clamp(B.tOther/TRANSFER_S);
+  return S.handsOff?.5+.4*share:(.8+.2*(1-share))*(1+.1*depthOf(B))}
 function bondTick(dt){
-  if(!S.bond||S.steady<.5)return;handWin.push(S.rms);if(handWin.length>150)handWin.shift();if(handWin.length<50)return;
-  // bonds made by the first version used a different steadiness measure: re-learn the owner's signature once
-  if(S.bond.v!==2){S.bond.tremor=median(handWin)||S.bond.tremor;S.bond.v=2;store.set('bond',S.bond);return}
-  const ratio=median(handWin)/S.bond.tremor,off=ratio>2.4||ratio<.4;
-  if(off!==S.handsOff){S.handsOff=off;if(off)sfx('unsettled');say(off?'The wand feels unsettled in these hands.':'The wand settles. It knows you.')}
-  if(off){S.offTime+=dt;if(S.offTime>1200){S.bond=null;store.set('bond',null);S.progress=0;tremor=[];handWin=[];S.handsOff=false;refreshBond();say('The old bond has faded. The wand sleeps, waiting for someone new.')}}
-  else S.offTime=Math.max(0,S.offTime-dt*2);
-  if(now()-saveT>5000){saveT=now();store.set('offTime',S.offTime)}
+  const B=S.bond;if(!B)return;if(B.v!==3)migrateBond(B);if(!BW)bwReset();
+  const resting=S.rms<.008||(S.rms<.014&&M.rotLP<2);
+  const dz=M.zc-BW.lastZc;BW.lastZc=M.zc;
+  if(resting||S.steady<.5){BW.idle+=dt;if(BW.idle>8)bwReset();return}   // nobody is holding it, or it is too shaken to read
+  BW.idle=0;BW.t+=dt;BW.zc+=dz;BW.rms.push(S.rms);
+  if(M.grav){const g=M.grav;BW.pitch.push(Math.atan2(g.y,g.z)*57.3);BW.roll.push(Math.atan2(g.x,g.z)*57.3)}
+  if(BW.t>=WIN_S)bondWindow(BW);
+}
+function bondWindow(W){
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,F={amp:Math.log(median(W.rms)),freq:W.zc/2/W.t};
+  if(W.pitch.length){F.pitch=mean(W.pitch);F.roll=mean(W.roll)}
+  for(const f of['thumb','move','snap'])if(W[f].length)F[f]=mean(W[f]);
+  feedBond(F,W.t);bwReset();
+}
+function feedBond(F,w){
+  const B=S.bond;if(!B)return;if(B.v!==3)migrateBond(B);
+  const own=profDist(B.owner,F);let e;
+  if(own.k<3){const r=Math.exp(F.amp-(B.owner.amp?B.owner.amp.m:Math.log(B.tremor||.1)));e=(r>3||r<.33)?.5:-1}   // still learning you: only a gross mismatch counts
+  else e=clamp((own.D-3.5)/4,-1,1);
+  B.strange=clamp(B.strange+(e>0?e*.12:e*.3));
+  const was=S.handsOff;if(!was&&B.strange>=.85)S.handsOff=true;else if(was&&B.strange<=.35)S.handsOff=false;
+  if(S.handsOff!==was){
+    if(S.handsOff){sfx('unsettled');const won=Date.now()<B.watchUntil;if(won){B.wonUntil=Date.now()+WON_MS;B.watchUntil=0}
+      say(won?'The wand feels unsettled in these hands. Won in a duel, it begins to turn toward you.':'The wand feels unsettled in these hands.')}
+    else say('The wand settles. It knows you.')}
+  if(!S.handsOff&&B.strange<.3&&e<=0){
+    // clearly you: it learns you, the bond deepens, and anything another wizard drew away slowly returns
+    for(const f in F)profUpdate(B.owner,f,F[f]);
+    B.ownerS+=w;B.tOther=Math.max(0,B.tOther-w);B.watchUntil=0;
+    const d=depthOf(B);
+    if(d>=.5&&!B.ms.half){B.ms.half=1;sfx('attune');vib([60,200,90]);say('Your wand is coming to know your ways.')}
+    if(d>=.9&&!B.ms.deep){B.ms.deep=1;sfx('attune');vib([60,200,90,200,140]);say('Your wand knows you deeply now.')}
+  }else if(S.handsOff){
+    for(const f in F)profUpdate(B.rival,f,F[f]);
+    B.tOther+=w*(Date.now()<B.wonUntil?3:1);
+    if(B.tOther>=TRANSFER_S)transferBond(B);
+  }
+  store.set('bond',B);
+}
+function transferBond(B){
+  const rival=B.rival;Object.assign(B,{at:Date.now(),owner:rival,rival:{},ownerS:Math.min(B.tOther,TRANSFER_S)*.3,tOther:0,strange:0,pa:{},ms:{},wonUntil:0,watchUntil:0});
+  if(rival.amp)B.tremor=Math.exp(rival.amp.m);S.handsOff=false;store.set('bond',B);
+  S.swell=now();setTimeout(()=>S.swell=0,1500);sfx('swell');vib([30,120,50,100,70,80,100,60,140,40,200,30,320]);
+  say('The wand has chosen a new master.');refreshBond();
 }
 function refreshBond(){const c=$('#bondChip');c.textContent=S.bond?'Bonded':'Dormant';c.classList.toggle('on',!!S.bond);
-  $('#bondInfo').textContent=S.bond?'Your wand is awake and bonded to you since '+new Date(S.bond.at).toLocaleDateString()+'. Rest here with it and it will hum in rhythm with you.':'The wand has not chosen anyone yet.'}
+  $('#bondInfo').textContent=S.bond?'Your wand is awake and bonded to you since '+new Date(S.bond.at).toLocaleDateString()+'. Rest here with it and it will hum in rhythm with you. The longer you hold it, the better it knows you.':'The wand has not chosen anyone yet.'}
 
 /* ---------- reading the room ---------- */
 const bins=Array(18).fill(null);let readTimer=null;
@@ -424,7 +483,7 @@ function resolveSpell(kinds){
 /* ---------- strokes: moves are cut where motion peaks and falls away ---------- */
 const ST={cur:null,last:null,pending:[],near:[],mute:0};
 function strokeTick(t,a,r){
-  const k=S.sens,sc={stab:a.y/(11*k),flick:Math.abs(r.b)/(260*k),twist:Math.abs(r.g)/(320*k),sweep:Math.abs(r.a)/(220*k)};
+  const k=S.sens,sc={stab:a.y/(11*k*paOf('stab')),flick:Math.abs(r.b)/(260*k*paOf('flick')),twist:Math.abs(r.g)/(320*k*paOf('twist')),sweep:Math.abs(r.a)/(220*k*paOf('sweep'))};
   let axis='stab',m=sc.stab;for(const x of['flick','twist','sweep'])if(sc[x]>m){m=sc[x];axis=x}
   const sign=axis==='flick'?(Math.sign(r.b)||1):axis==='twist'?(Math.sign(r.g)||1):axis==='sweep'?(Math.sign(r.a)||1):1;
   M.mLog.push([t,m]);while(M.mLog.length&&t-M.mLog[0][0]>1500)M.mLog.shift();
@@ -443,11 +502,13 @@ function strokeTick(t,a,r){
 }
 function startStroke(t,axis,sign,m){ST.cur={axis,sign,start:t,peak:m,peakT:t,body:bodyMotion(t-650,t-50),grip:gripCue(),tight:GR.state==='tight'}}
 function endStroke(t,m){const c=ST.cur;if(!c)return;ST.cur=null;c.end=t;c.drop=t-c.peakT;c.evalAt=t+250;c.grip=Math.max(c.grip,gripCue());ST.pending.push(c);ST.last={axis:c.axis,sign:c.sign,valley:m}}
+function learnMove(c){if(!BW)bwReset();const raw=c.peak*paOf(c.axis);BW.move.push(Math.log(raw));BW.snap.push(c.drop);
+  const B=S.bond;if(B&&B.v===3&&!S.handsOff){const p=B.pa[c.axis]||(B.pa[c.axis]={m:Math.log(raw),n:0});p.n++;p.m+=(Math.log(raw)-p.m)/Math.min(p.n,100)}}
 function evalStroke(c,t){
   let q=0,n=0;for(const v of M.mLog)if(v[0]>c.end&&v[0]<=c.end+250){n++;if(v[1]<.35)q++}
   c.f={snap:clamp(1-(c.drop-60)/260),wrist:clamp(1-c.body/2.5),finish:n?q/n:.5,grip:c.grip};
   c.kind=c.axis==='flick'?((c.sign>0)!==S.swap?'rise':'fall'):c.axis;c.p=intentOf(c.f);
-  if(CAST.openT&&c.start>=CAST.openT-60&&(CAST.open||c.start<=CAST.releaseT)){CAST.strokes.push(c);if(CAST.open){vib(8);sfx('block');showCast()}return}
+  if(CAST.openT&&c.start>=CAST.openT-60&&(CAST.open||c.start<=CAST.releaseT)){CAST.strokes.push(c);learnMove(c);if(CAST.open){vib(8);sfx('block');showCast()}return}
   if(freeCasting())return freeStroke(c,t);
   // otherwise it was just movement
 }
@@ -457,6 +518,7 @@ const CAST={open:false,openT:0,releaseT:0,strokes:[],holdStart:0,buildT:0,timer:
 function castOpen(t){
   if(!S.started||(S.mode!=='cast'&&S.mode!=='duel'))return;
   if(!S.bond){say('The wand is still asleep. Awaken it first.');return}
+  if(GR.hasRadius&&GR.base){if(!BW)bwReset();BW.thumb.push(Math.log(GR.base))}
   clearTimeout(CAST.timer);Object.assign(CAST,{open:true,openT:t,releaseT:0,strokes:[],holdStart:0,buildT:t});
   vib(15);sfx('open');showCast();
 }
@@ -536,7 +598,7 @@ function castSpell(kinds,strokes,how){
   const pre=first?avgSteady(first.start-1000,first.start-200):S.steady,post=last?avgSteady(last.end+350,last.end+650):S.steady;
   const q=real.length?real.reduce((s,c)=>s+c.p,0)/real.length:.8,tight=real.some(c=>c.tight);
   const boost=1+[0,.15,.3][effMastery()]*STATS.sharp,charged=t<S.chargeUntil?1.25:1;
-  let power=clamp((.45+.9*(.6*pre+.4*post))*(.75+.4*q)*(tight?.8:1)*(S.handsOff?.5:1)*boost*charged*(sp.pm||1)*(sealed?1.2:1),.2,1.5);
+  let power=clamp((.45+.9*(.6*pre+.4*post))*(.75+.4*q)*(tight?.8:1)*bondPower()*boost*charged*(sp.pm||1)*(sealed?1.2:1),.2,1.5);
   if(charged>1)S.chargeUntil=0;
   if(sp.guardian)return castGuardian(sp,{pre,q,tight,real,how,n});
   if(S.reserve<sp.cost){vib([20,40,20]);sfx('fizzle');say('Too drained. Hold still to recover, or cast Gather.');return}
@@ -719,6 +781,9 @@ function renderBook(){
   $('#profile').textContent=IW.n<20?'Still getting to know how you move. It learns from every spell you cast and every shake that says "not that one".':
     'From '+IW.n+' moments so far, your moves show most in '+CUE_NAMES[rel[0][0]]+' and '+CUE_NAMES[rel[1][0]]+'.';
   $('#bars').innerHTML=CUES.map(c=>`<div class="bar"><span>${esc(c)}</span><div class="meter"><i style="width:${Math.round(IW[c]/4*100)}%"></i></div></div>`).join('');
+  const B=S.bond;if(B&&B.v===3){const d=depthOf(B),sh=B.tOther/TRANSFER_S;
+    $('#bondDepth').textContent=S.handsOff?'These are not its master\'s hands. It is wary of you.':'How well it knows you: '+(d<.15?'it has only just met you.':d<.4?'it is getting to know you.':d<.75?'it knows your ways.':'it knows you deeply.')+(sh>.05?' Someone else has used it, and your bond has thinned '+(sh<.4?'a little':'a lot')+'. Holding it yourself wins it back.':'')}
+  else $('#bondDepth').textContent='';
   const known=Object.keys(store.get('known',{}));
   const sealedAll=store.get('sealed',{}),hasSigil=!!store.get('sigil',null);
   $('#known').innerHTML=known.length?known.map((n,i)=>`<li>${esc(n)}${!sealable(n)?'':sealedAll[n]?' <span class="sealed">✦ sealed</span>':` <button class="sealBtn" data-i="${i}">Seal</button>`}</li>`).join(''):'<li class="small">None yet.</li>';
@@ -758,7 +823,7 @@ function applyHit(i,s){
     if(guard&&S.guardian.blocks>0){S.guardian.blocks--;sfx('guardAbsorb',S.guardian.motif.notes[0]);vib([40,40,40]);note='your Guardian blocked it'}
     else{let ms=(1200+1800*s)*(guard?.5:1)*(t<S.resistUntil?.5:1);S.frozenUntil=t+ms;vib(0);sfx('hitFreeze',s);note='frozen'+(guard?' (Guardian cut it short)':'')}}
   if(i===2){if(s<.3||prot<=.4){vib([25,25,25]);sfx('softened');note='glanced off'}else if(S.steady>.85){vib([30,30,30,30]);sfx('held');note='you held your wand';say('You held your wand!')}
-    else{S.dead=true;S.deadHold=0;vib(480);sfx('hitDisarm');note='disarmed';say('Disarmed. Your wand has gone cold. Hold still and breathe, or cast a double turn to release it.')}}
+    else{S.dead=true;S.deadHold=0;if(S.bond&&S.bond.v===3)S.bond.watchUntil=Date.now()+WATCH_MS;vib(480);sfx('hitDisarm');note='disarmed';say('Disarmed. Your wand has gone cold. Hold still and breathe, or cast a double turn to release it.')}}
   hits.unshift(`${NAMES[i]} · strength ${Math.round(s*100)}${note?' · '+note:''}`);hits.length=Math.min(hits.length,8);
   $('#duelLog').innerHTML=hits.map(h=>`<li>${esc(h)}</li>`).join('');
 }
@@ -818,7 +883,7 @@ $('#snd').onclick=()=>{S.soundOn=!S.soundOn;store.set('sound',S.soundOn);if(sfxO
 $('#swap').onclick=()=>{S.swap=!S.swap;store.set('swap',S.swap);say('Rise and fall swapped.')};
 $('#makeSigil').onclick=()=>{if(!S.started)return;if(!S.bond){say('The wand is still asleep. Awaken it first.');return}sealBegin('make',null)};
 $('#sealCancel').onclick=()=>{sealCancel();say('Sealing cancelled.');$('#grip').textContent='Press and hold to open a spell. Release to cast.'};
-$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);IW=Object.assign({},W0);store.set('intent',IW);STATS=Object.assign({},ST8,{casts:[],clean:{},reached:[false,false,false]});store.set('stats',STATS);store.set('known',{});store.set('sealed',{});store.set('sigil',null);sealCancel();S.progress=0;tremor=[];handWin=[];S.handsOff=false;S.guardian=null;refreshBond();renderBook();say('The bond is gone. The wand sleeps.')};
+$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);S.handsOff=false;bwReset();IW=Object.assign({},W0);store.set('intent',IW);STATS=Object.assign({},ST8,{casts:[],clean:{},reached:[false,false,false]});store.set('stats',STATS);store.set('known',{});store.set('sealed',{});store.set('sigil',null);sealCancel();S.progress=0;tremor=[];handWin=[];S.handsOff=false;S.guardian=null;refreshBond();renderBook();say('The bond is gone. The wand sleeps.')};
 const notes=$('#notes');notes.value=store.get('notes','');notes.oninput=()=>store.set('notes',notes.value);
 let lock=null;async function keepAwake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.started)keepAwake()});
@@ -833,7 +898,7 @@ $('#begin').onclick=async()=>{
   setTimeout(()=>{if(!haveMotion)say('No motion data yet. Move the phone a little. If nothing changes, this browser blocks the motion sensor here too.')},2500);
 };
 refreshBond();renderBook();requestAnimationFrame(frame);
-window.__wand={S,STATS:()=>STATS,CAST,resolveSpell,effLevel,COND,castSpell,applyHit};
+window.__wand={S,STATS:()=>STATS,CAST,resolveSpell,effLevel,COND,castSpell,applyHit,feedBond,paOf,bondPower,depthOf,BW:()=>BW};
 
 }
 </script>
