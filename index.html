@@ -7,7 +7,7 @@
 <title>Phone Wand</title>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&display=swap" rel="stylesheet">
 <style>
-/* Phone Wand prototype v1. Night-sky wand world: deep violet ground, gold for magic, cold blue for guarded/frozen. */
+/* Phone Wand v3. Night-sky wand world: deep violet ground, gold for magic, cold blue for guarded/frozen. */
 :root{--bg:#0b0a14;--panel:#16142a;--ink:#efeaff;--dim:#a8a2cc;--gold:#ffc861;--cold:#7cc0ff;--hit:#ff5c7a;--line:#2b2752}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
@@ -55,6 +55,7 @@ details summary{cursor:pointer;color:var(--gold);padding:6px 0}
 #grip.touch{border-style:solid;border-color:var(--cold);color:var(--ink)}
 #grip.firm{border-color:var(--gold);box-shadow:0 0 18px rgba(255,200,97,.35)}
 #grip.tight{border-color:var(--hit)}
+#gcanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .4s}
 .bar{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim);margin-top:6px}.bar span:first-child{width:5.5em}
 </style>
 </head>
@@ -82,11 +83,12 @@ details summary{cursor:pointer;color:var(--gold);padding:6px 0}
 </section>
 <section id="m-cast">
   <div class="card"><h2>Casting</h2><div class="seq" id="seq"></div>
-  <p class="small">Building blocks (combine up to two):</p>
-  <table><tr><td>Rise</td><td>Flick the tip up</td></tr><tr><td>Fall</td><td>Flick the tip down</td></tr><tr><td>Stab</td><td>Thrust straight forward</td></tr><tr><td>Sweep</td><td>Swing side to side</td></tr><tr><td>Twist</td><td>Roll the wand along its length</td></tr><tr><td>Hold</td><td>Go completely still after a twist</td></tr></table>
-  <p class="small"><b>Cast with intent.</b> Keep your thumb resting lightly on the grip pad at the bottom, and firm it slightly as you cast. Snap each move and finish it cleanly. Moving, dodging and waving around don't cast. The wand learns how <i>you</i> cast: if a spell fires that you didn't mean, shake the wand quickly to tell it. If one didn't fire that you meant, just do it again.</p>
-  <p class="small">Clues: light lives above you, and twice above gathers your strength. Two stabs in a row feel like ice. A stab that ends in a twist takes things away. Order matters: the second move shapes the first. A tiny tick means you were close.</p>
-  <details><summary>Show every spell (for testing)</summary><table id="allSpells"></table></details></div>
+  <p class="small"><b>How to cast:</b> press and hold the pad at the bottom to open a spell. Make your moves. Release to cast. Releasing with no moves does nothing, and moves made without holding never cast.</p>
+  <p class="small">The six moves:</p>
+  <table><tr><td>Rise</td><td>Flick the tip up</td></tr><tr><td>Fall</td><td>Flick the tip down</td></tr><tr><td>Stab</td><td>Thrust straight forward</td></tr><tr><td>Sweep</td><td>Swing side to side</td></tr><tr><td>Twist</td><td>Roll the wand along its length</td></tr><tr><td>Hold</td><td>Go completely still for a second after a move</td></tr></table>
+  <p class="small"><b>Every move has a meaning.</b> The first move is the action: a stab strikes, a sweep reaches wide, a rise raises, a fall lowers, a twist turns things around. The second move shapes it: a stab sharpens, a sweep widens, a rise strengthens, a fall softens, a twist reverses, a hold makes it linger. Repeating a move takes it to its extreme. Work out what a combination should do, then try it.</p>
+  <p class="small">Snap each move and stop cleanly; steadiness before and after makes a spell stronger. Keep your thumb light: pressing hard weakens the spell. If a spell fires that you didn't mean, shake the wand quickly to tell it.</p>
+  <details><summary>Show the foundation spells</summary><table id="allSpells"></table></details></div>
   <div class="card"><p class="small">Sensitivity (raise it if gestures don't register)</p><input type="range" id="sens" min="0.6" max="1.6" step="0.05" value="1">
   <button class="btn" id="swap">Rise and fall feel swapped? Tap to fix</button></div>
 </section>
@@ -98,13 +100,14 @@ details summary{cursor:pointer;color:var(--gold);padding:6px 0}
 </section>
 <section id="m-book">
   <div class="card"><h2>Your notes</h2><p class="small">Your own record: what you tried, what happened, what you think it means.</p><textarea id="notes" style="min-height:180px" placeholder="What did you notice? What worked, and in what state were you?"></textarea></div>
+  <div class="card"><h2>Spells your wand has answered</h2><ul class="log" id="known"></ul></div>
   <div class="card"><h2>What the wand is learning</h2><div class="small" id="profile"></div><div id="bars"></div></div>
   <div class="card"><p class="small">In this phone version the bond uses the natural tremor of your hand as a simple signature. If someone else holds it for about 20 minutes in total, the old bond fades.</p><button class="btn" id="forget">Forget the bond (for testing)</button></div>
 </section>
 </main>
-<div id="grip">Grip: rest your thumb here</div>
+<div id="grip">Press and hold to open a spell. Release to cast.</div>
 <nav id="nav"><button data-m="awaken">Awaken</button><button data-m="read">Read</button><button data-m="cast">Cast</button><button data-m="duel">Duel</button><button data-m="book">Book</button></nav>
-<div id="glow"></div><div id="flash"></div>
+<div id="glow"></div><div id="flash"></div><canvas id="gcanvas"></canvas>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -293,122 +296,345 @@ function drawRing(){
   x.fillStyle=`hsl(${lerp(210,38,R.warmth)},90%,${25+40*R.energy}%)`;x.beginPath();x.arc(cx,cx,r1*.7*(1+(R.tension>.55?(Math.random()-.5)*.12:0)),0,7);x.fill();
 }
 
-/* ---------- grip pad (thumb on the screen stands in for the real wand's grip sensors) ---------- */
-const GR={touching:false,r:0,base:0,baseN:0,hasRadius:false,state:'none'};
+/* ---------- extra sounds for v3 (same rules: synthesized, under 6.5 kHz) ---------- */
+Object.assign(SFX,{
+  open(){tone(180,320,.35,{vol:.08,attack:.15});noise(.35,{vol:.03,type:'lowpass',f0:300,f1:900,q:.5,attack:.15})},
+  holdTick(){tone(660,660,.06,{vol:.07,attack:.003});tone(990,990,.05,{vol:.04,at:.05,attack:.003})},
+  drain(p){noise(.6,{vol:.2*p,f0:2600,f1:300,q:.9,attack:.05});tone(500,140,.6,{vol:.1*p,attack:.05})},
+  flare(){noise(.12,{vol:.25,f0:3000,f1:1800,q:.8,attack:.002});bell(1568,{vol:.12,dur:.5})},
+  glowS(){[523,659].forEach((f,i)=>tone(f,f,1.6,{vol:.05,at:i*.15,attack:.6}))},
+  beaconS(){[0,.6,1.2].forEach(a=>bell(1046,{vol:.07,at:a,dur:.5}))},
+  quiet(){tone(196,196,1.8,{vol:.08,attack:.8});tone(294,294,1.8,{vol:.04,attack:.9})},
+  release(){[392,523,784].forEach((f,i)=>bell(f,{vol:.09,at:i*.07,dur:.7}))},
+  charge(){tone(200,800,.7,{vol:.1,attack:.4});noise(.7,{vol:.05,f0:500,f1:3000,q:.7,attack:.4})},
+  dampen(){tone(140,110,1,{vol:.12,attack:.2});noise(1,{vol:.04,type:'lowpass',f0:700,f1:300,q:.5,attack:.2})},
+  discovery(){[523,587,659,784,880,1046,1318].forEach((f,i)=>bell(f,{vol:.07,at:.35+i*.09,dur:1.1}))},
+  levelUp(){tone(65,65,2.4,{vol:.22,attack:.8});tone(98,98,2.4,{vol:.12,attack:1});[392,523,659].forEach((f,i)=>bell(f,{vol:.06,at:.8+i*.2,dur:1.6}))},
+  guardBuild(k){tone(110,165,3.6,{vol:.04+.08*k,attack:1.6});noise(3.6,{vol:.02+.03*k,type:'lowpass',f0:250,f1:700,q:.5,attack:1.6})},
+  guardForm(notes,rh){[262,330,392,523].forEach((f,i)=>bell(f,{vol:.08,at:i*.06,dur:2.2}));let at=.9;notes.forEach((f,i)=>{bell(f,{vol:.13,at,dur:.9});at+=rh[i%rh.length]});noise(3,{vol:.02,type:'highpass',f0:3000,f1:4000,q:.5,at:.9,attack:1})},
+  motif(notes,rh,slow){let at=0;notes.forEach((f,i)=>{bell(f,{vol:.09,at,dur:.8});at+=rh[i%rh.length]*(slow?1.8:1)})},
+  wisp(){tone(880,860,1.2,{vol:.05,attack:.3})},
+  guardAbsorb(n){bell(n,{vol:.12,dur:.7})},
+  guardFade(notes){let at=0;[...notes].reverse().forEach(f=>{bell(f*.5,{vol:.05,at,dur:.7});at+=.22})}
+});
+
+/* ---------- grip pad: press and hold to open a spell, release to cast it ---------- */
+const GR={touching:false,r:0,base:0,hasRadius:false,state:'none',t0:0};
 function gripRadius(tc){return Math.max(tc.radiusX||0,tc.radiusY||0)||(tc.force?tc.force*20:0)}
 function gripUpdate(e){
-  e.preventDefault();const tc=e.touches&&e.touches[0];const el=$('#grip');
-  if(!tc){GR.touching=false;GR.state='none';el.className='show';el.textContent='Grip: rest your thumb here';return}
-  GR.touching=true;const r=gripRadius(tc);if(r>0)GR.hasRadius=true;GR.r=r;
-  if(e.type==='touchstart'&&GR.baseN<5){GR.base=GR.base?GR.base*.7+r*.3:r;GR.baseN++}
+  e.preventDefault();const tc=e.touches&&e.touches[0];const el=$('#grip'),t=now();
+  if(!tc){if(GR.touching){GR.touching=false;GR.state='none';castRelease(t)}el.className='show';el.textContent='Press and hold to open a spell. Release to cast.';return}
+  const r=gripRadius(tc);if(r>0)GR.hasRadius=true;GR.r=r;
+  if(e.type==='touchstart'||!GR.touching){GR.touching=true;GR.t0=t;GR.base=r;if(!CAST.open)castOpen(t)}
+  else if(t-GR.t0<120&&r)GR.base=Math.min(GR.base||r,r);   // your light touch at the start is the baseline
   const d=GR.base?r/GR.base-1:0;
   GR.state=!GR.hasRadius?'light':d>.7?'tight':d>.08?'firm':'light';
-  // slowly learn the resting grip while not casting
-  if(GR.state==='light'&&GR.base&&!ST.cur)GR.base+=.02*(r-GR.base);
   el.className='show touch'+(GR.state==='firm'?' firm':GR.state==='tight'?' tight':'');
-  el.textContent=GR.state==='tight'?'Too tight: relax your grip':GR.state==='firm'?'Firm: intent':'Resting lightly';
+  el.textContent=GR.state==='tight'?'Too tight: relax your grip':'Spell open: make your moves, then release';
 }
 ['touchstart','touchmove','touchend','touchcancel'].forEach(ev=>$('#grip').addEventListener(ev,gripUpdate,{passive:false}));
-function gripCue(){if(!GR.touching)return 0;if(!GR.hasRadius)return .8;return GR.state==='firm'?1:GR.state==='tight'?.4:.55}
+function gripCue(){if(!GR.touching)return 0;if(!GR.hasRadius)return .8;return GR.state==='firm'?1:GR.state==='tight'?.4:.75}
 
-/* ---------- intent: a small personal model that learns how this wizard casts ---------- */
+/* ---------- intent model (quality of each move; it gates spells only in free casting) ---------- */
 const CUES=['snap','wrist','finish','grip'],CUE_NAMES={snap:'the snap of your moves',wrist:'casting from the wrist',finish:'a clean finish',grip:'your grip'};
 const W0={snap:1.6,wrist:.8,finish:1.3,grip:2,bias:-2.7,n:0};
 let IW=Object.assign({},W0,store.get('intent',{}));
 const sig=z=>1/(1+Math.exp(-z));
 function intentOf(f){return sig(CUES.reduce((z,c)=>z+IW[c]*f[c],IW.bias))}
-function threshold(){return IW.n<30?.42:.5}   // forgiving while it is still learning you
-function learn(f,y,weight){
-  const p=intentOf(f),g=.15*weight*(y-p);
-  CUES.forEach(c=>IW[c]=clamp(IW[c]+g*f[c],0,4));IW.bias=clamp(IW.bias+g,-5,0);IW.n++;store.set('intent',IW);
+function threshold(){return IW.n<30?.42:.5}
+function learn(f,y,weight){if(!f)return;const p=intentOf(f),g=.15*weight*(y-p);CUES.forEach(c=>IW[c]=clamp(IW[c]+g*f[c],0,4));IW.bias=clamp(IW.bias+g,-5,0);IW.n++;store.set('intent',IW)}
+
+/* ---------- levels: mastery (long term), sharpness (practice) and condition (right now) ---------- */
+const FOUNDATION=['Lumos','Nox','Focus bolt','Spread wave','Freeze','Disarm','Bloom bolt','Shield','Gather'];
+const ST8={casts:[],clean:{},clean3:0,mastery:0,sharp:1,lastCast:Date.now(),reached:[false,false,false],guardFormed:false};
+let STATS=Object.assign({},ST8,store.get('stats',{}));
+(function(){const days=(Date.now()-STATS.lastCast)/864e5;if(days>14)STATS.sharp=Math.min(STATS.sharp,clamp(1-(days-14)/46))})();
+const COND=[];   // steadiness once a second, last 3 minutes
+const avgLast=(arr,n)=>{const s=arr.slice(-n);return s.length?s.reduce((a,b)=>a+b,0)/s.length:1};
+function condition(){return COND.length<10?.8:avgLast(COND,120)}
+function effMastery(){return STATS.sharp>=.7?STATS.mastery:Math.max(0,STATS.mastery-1)}
+function effLevel(){const m=effMastery(),c=condition();return c<.5?0:c<.75?Math.max(0,m-1):m}
+const maxMoves=()=>[2,3,4][effLevel()];
+function recordCast(rec){
+  STATS.casts.push(rec);if(STATS.casts.length>60)STATS.casts.shift();STATS.lastCast=Date.now();
+  if(rec.ok&&rec.clean){STATS.sharp=Math.min(1,STATS.sharp+.1);if(FOUNDATION.includes(rec.name))STATS.clean[rec.name]=(STATS.clean[rec.name]||0)+1;if(rec.n>=3)STATS.clean3++}
+  const L=(n)=>{const c=STATS.casts.slice(-n);if(c.length<n)return null;return{ok:c.filter(x=>x.ok).length/n,q:c.reduce((a,x)=>a+x.q,0)/n,pre:c.reduce((a,x)=>a+x.pre,0)/n}};
+  if(STATS.mastery===0){const l=L(30);if(l&&l.ok>=.8&&l.q>=.7&&l.pre>=.7&&FOUNDATION.every(n=>(STATS.clean[n]||0)>=3))STATS.mastery=1}
+  else if(STATS.mastery===1){const l=L(50);if(l&&l.ok>=.9&&l.q>=.8&&l.pre>=.8&&STATS.clean3>=10)STATS.mastery=2}
+  store.set('stats',STATS);
 }
 
-/* ---------- strokes: moves are cut where motion peaks and falls away, not where you stop ---------- */
+/* ---------- the spell grammar ----------
+   First move = the action. Second = shapes it. Repeating a move = its extreme. Each move after the second modifies the spell. */
+const O=(kind,o={})=>Object.assign({kind},o);   // offense carried to an opponent (kind: 0 bolt, 1 spread, 2 disarm, 3 freeze)
+const BASE={
+  'rise':{name:'Lumos',cost:0,snd:'lumos',feel:[40,40,120],fx:'lumos'},
+  'fall':{name:'Nox',cost:0,snd:'nox',feel:[120,40,40],fx:'nox'},
+  'stab':{name:'Focus bolt',cost:12,snd:'bolt',feel:[90],off:O(0)},
+  'sweep':{name:'Spread wave',cost:16,snd:'spread',feel:[260],off:O(1)},
+  'twist':{fizzle:'A turn alone holds nothing. Follow it with another move.'},
+  'stab stab':{name:'Freeze',cost:20,snd:'freeze',feel:[60,50,60],off:O(3)},
+  'stab twist':{name:'Disarm',cost:26,snd:'disarm',feel:[30,30,30,30,160],off:O(2)},
+  'stab sweep':{name:'Bloom bolt',cost:22,snd:'bloom',feel:[70,30,220],off:O(1,{long:true}),pm:1.35},
+  'twist hold':{name:'Shield',cost:15,snd:'shield',feel:[400],fx:'shield'},
+  'rise rise':{name:'Gather',cost:0,snd:'gather',feel:[60,200,60,200,60],fx:'gather'},
+  'stab rise':{name:'Heavy bolt',cost:20,snd:'bolt',feel:[140],off:O(0),pm:1.3},
+  'stab fall':{name:'Soft bolt',cost:8,snd:'bolt',feel:[50],off:O(0),pm:.7},
+  'stab hold':{name:'Echo bolt',cost:18,snd:'bolt',feel:[90,500,60],off:O(0,{echo:true})},
+  'sweep sweep':{name:'Gale',cost:24,snd:'spread',feel:[420],off:O(1,{long:true}),pm:1.3},
+  'sweep rise':{name:'Surging wave',cost:24,snd:'spread',feel:[300],off:O(1),pm:1.3},
+  'sweep fall':{name:'Gentle wave',cost:10,snd:'spread',feel:[200],off:O(1),pm:.7},
+  'sweep twist':{name:'Drain wave',cost:18,snd:'drain',feel:[260,60,80],off:O(1),gain:8},
+  'sweep hold':{name:'Echo wave',cost:24,snd:'spread',feel:[260,500,180],off:O(1,{echo:true})},
+  'sweep stab':{fizzle:'Spread first, then focus? It scatters. The second move shapes the first.'},
+  'rise stab':{name:'Flare',cost:4,snd:'flare',feel:[30,40,30,40,30],fx:'flare'},
+  'rise sweep':{name:'Glow',cost:0,snd:'glowS',feel:[200],fx:'glow'},
+  'rise fall':{fizzle:'Raising, then lowering: it cancels out.'},
+  'rise twist':{name:'Siphon',cost:14,snd:'drain',feel:[80,60,80],off:O(0,{double:true}),gain:10,pm:.8},
+  'rise hold':{name:'Beacon',cost:4,snd:'beaconS',feel:[60,540,60,540,60],fx:'beacon'},
+  'fall stab':{name:'Hush',cost:14,snd:'freeze',feel:[40,60,40],off:O(3),pm:.6},
+  'fall sweep':{name:'Dim field',cost:14,snd:'dampen',feel:[300],fx:'dimfield'},
+  'fall rise':{fizzle:'Lowering, then raising: it cancels out.'},
+  'fall fall':{name:'Quiet',cost:0,snd:'quiet',feel:[300,300,300],fx:'quiet'},
+  'fall twist':{name:'Ground',cost:12,snd:'dampen',feel:[200,80,60],fx:'ground'},
+  'fall hold':{name:'Dampen',cost:12,snd:'dampen',feel:[500],fx:'dampen'},
+  'twist stab':{name:'Hook',cost:26,snd:'disarm',feel:[60,40,30,30,140],off:O(0,{then:{kind:2,delay:350,pm:.5}})},
+  'twist sweep':{name:'Whirl',cost:20,snd:'freeze',feel:[220,40,60],off:O(3,{long:true}),pm:.7},
+  'twist rise':{name:'Charge',cost:8,snd:'charge',feel:[30,30,60,30,120],fx:'charge'},
+  'twist fall':{name:'Unwind',cost:0,snd:'quiet',feel:[250,250],fx:'unwind'},
+  'twist twist':{name:'Release',cost:18,snd:'release',feel:[30,60,30,60,200],fx:'release'}
+};
+const MOD={rise:['Mighty',{pm:1.25,cm:1.5}],fall:['Gentle',{pm:.75,cm:.7,dm:1.5}],hold:['Lingering',{dm:2,echo:true,cm:1.3}],sweep:['Wide',{long:true,pm:.95,cm:1.2}],stab:['Sharp',{pm:1.15,cm:1.2}],twist:['Turning',{gain:6,cm:1.2}]};
+function resolveSpell(kinds){
+  const key=kinds.join(' ');
+  if(key==='rise twist hold')return{name:'Guardian',guardian:true,cost:40,snd:'guard',feel:[]};
+  if(BASE[key])return Object.assign({pm:1,dm:1},BASE[key]);
+  if(kinds.length<3)return null;
+  const base=BASE[kinds.slice(0,2).join(' ')];if(!base||base.fizzle)return base&&base.fizzle?{fizzle:base.fizzle}:null;
+  const sp=Object.assign({pm:1,dm:1},base,{off:base.off?Object.assign({},base.off):null});let names=[],cost=base.cost;
+  kinds.slice(2).forEach(k=>{const [n,m]=MOD[k];names.unshift(n);sp.pm*=m.pm||1;sp.dm*=m.dm||1;cost*=m.cm||1;
+    if(m.long&&sp.off)sp.off.long=true;if(m.echo&&sp.off)sp.off.echo=true;if(m.gain)sp.gain=(sp.gain||0)+m.gain});
+  sp.name=names.join(' ')+' '+base.name;sp.cost=Math.round(cost);return sp;
+}
+
+/* ---------- strokes: moves are cut where motion peaks and falls away ---------- */
 const ST={cur:null,last:null,pending:[],near:[],mute:0};
 function strokeTick(t,a,r){
   const k=S.sens,sc={stab:a.y/(11*k),flick:Math.abs(r.b)/(260*k),twist:Math.abs(r.g)/(320*k),sweep:Math.abs(r.a)/(220*k)};
   let axis='stab',m=sc.stab;for(const x of['flick','twist','sweep'])if(sc[x]>m){m=sc[x];axis=x}
-  const sign=axis==='flick'?Math.sign(r.b)||1:1;M.mLog.push([t,m]);while(M.mLog.length&&t-M.mLog[0][0]>1500)M.mLog.shift();
-  if(t<ST.mute||M.shake.length>=2){ST.cur=null;ST.pending=ST.pending.filter(c=>c.end<t-400);if(t<ST.mute)return}   // a shake is never a spell
-  const c=ST.cur;
+  const sign=axis==='flick'?(Math.sign(r.b)||1):axis==='twist'?(Math.sign(r.g)||1):axis==='sweep'?(Math.sign(r.a)||1):1;
+  M.mLog.push([t,m]);while(M.mLog.length&&t-M.mLog[0][0]>1500)M.mLog.shift();
+  if(t<ST.mute||M.shake.length>=3){ST.cur=null;ST.pending=ST.pending.filter(c=>c.end<t-400);if(t<ST.mute)return}
+  const c=ST.cur,listening=CAST.open||freeCasting();
   if(c){
-    if(m>=1&&(axis!==c.axis||sign!==c.sign)&&m>c.peak*.6){endStroke(t,m);startStroke(t,axis,sign,m)}   // direction change = new move
+    if(m>=1&&(axis!==c.axis||sign!==c.sign)&&m>c.peak*.6){endStroke(t,m);startStroke(t,axis,sign,m)}
     else{if(axis===c.axis&&m>c.peak){c.peak=m;c.peakT=t}if(m<c.peak*.4||t-c.start>700)endStroke(t,m)}
   }else{
     const L=ST.last;if(L)L.valley=Math.min(L.valley,m);
     const fresh=!L||axis!==L.axis||sign!==L.sign||m>Math.max(1,L.valley*1.8);
     if(m>=1&&fresh)startStroke(t,axis,sign,m);
-    else if(m>.6&&m<1&&t-G.nearT>700&&S.bond){G.nearT=t;vib(12);sfx('near')}
+    else if(listening&&m>.6&&m<1&&t-G.nearT>700&&S.bond){G.nearT=t;vib(12);sfx('near')}
   }
   while(ST.pending.length&&t>=ST.pending[0].evalAt)evalStroke(ST.pending.shift(),t);
 }
 function startStroke(t,axis,sign,m){ST.cur={axis,sign,start:t,peak:m,peakT:t,body:bodyMotion(t-650,t-50),grip:gripCue(),tight:GR.state==='tight'}}
-function endStroke(t,m){const c=ST.cur;ST.cur=null;c.end=t;c.drop=t-c.peakT;c.evalAt=t+250;c.grip=Math.max(c.grip,gripCue());ST.pending.push(c);ST.last={axis:c.axis,sign:c.sign,valley:m}}
+function endStroke(t,m){const c=ST.cur;if(!c)return;ST.cur=null;c.end=t;c.drop=t-c.peakT;c.evalAt=t+250;c.grip=Math.max(c.grip,gripCue());ST.pending.push(c);ST.last={axis:c.axis,sign:c.sign,valley:m}}
 function evalStroke(c,t){
   let q=0,n=0;for(const v of M.mLog)if(v[0]>c.end&&v[0]<=c.end+250){n++;if(v[1]<.35)q++}
-  const f={snap:clamp(1-(c.drop-60)/260),wrist:clamp(1-c.body/2.5),finish:n?q/n:.5,grip:c.grip};
-  const kind=c.axis==='flick'?((c.sign>0)!==S.swap?'rise':'fall'):c.axis;
-  const p=intentOf(f),th=threshold();c.f=f;c.p=p;c.kind=kind;
-  if(p>=th){
-    const i=ST.near.findIndex(x=>x.kind===kind&&t-x.t<3000);if(i>=0){learn(ST.near[i].f,1,1);ST.near.splice(i,1)}   // a retry means the near miss was meant
-    pushBlock(kind,t,c);
-  }else if(p>=th-.18){ST.near.push({kind,f,t});vib(12);sfx('near');$('#seq').textContent='almost: '+kind+' (intent '+Math.round(p*100)+'%)'}
-  else learn(f,0,.15);   // ordinary movement: gently learn that this is not a spell
-}
-function onShake(t){
-  if(G.lastCast&&t-G.lastCast.t<1800&&!G.lastCast.undone){G.lastCast.undone=true;G.lastCast.strokes.forEach(c=>learn(c.f,0,1));vib([15,15,15]);say('Noted. The wand will not take that as a spell next time.')}
-  G.seq=[];G.strokes=[];clearTimeout(G.timer);ST.pending=[];ST.cur=null;ST.mute=t+1200;showSeq();
+  c.f={snap:clamp(1-(c.drop-60)/260),wrist:clamp(1-c.body/2.5),finish:n?q/n:.5,grip:c.grip};
+  c.kind=c.axis==='flick'?((c.sign>0)!==S.swap?'rise':'fall'):c.axis;c.p=intentOf(c.f);
+  if(CAST.openT&&c.start>=CAST.openT-60&&(CAST.open||c.start<=CAST.releaseT)){CAST.strokes.push(c);if(CAST.open){vib(8);sfx('block');showCast()}return}
+  if(freeCasting())return freeStroke(c,t);
+  // otherwise it was just movement
 }
 
-/* ---------- gestures and spells ---------- */
-const G={seq:[],strokes:[],seqT:0,nearT:0,holdStart:0,timer:0,lastCast:null};
-const SPELLS={
-  'rise':{name:'Lumos',cost:0,feel:[40,40,120],fx:()=>light(true)},
-  'fall':{name:'Nox',cost:0,feel:[120,40,40],fx:()=>light(false)},
-  'stab':{name:'Focus bolt',cost:12,feel:[90],tone:0},
-  'sweep':{name:'Spread wave',cost:16,feel:[260],tone:1},
-  'stab stab':{name:'Freeze',cost:20,feel:[60,50,60],tone:3},
-  'stab twist':{name:'Disarm',cost:26,feel:[30,30,30,30,160],tone:2},
-  'stab sweep':{name:'Bloom bolt',cost:22,feel:[70,30,220],tone:1,boost:1.35},
-  'sweep stab':{fizzle:'Spread first, then focus? It scatters. The second move shapes the first.'},
-  'twist hold':{name:'Shield',cost:15,feel:[400],fx:()=>{S.shieldUntil=now()+3500}},
-  'rise rise':{name:'Gather',cost:0,feel:[60,200,60,200,60],fx:()=>{S.reserve=clamp(S.reserve+25*S.steady,0,100)}}
-};
-const SOUND={'rise':'lumos','fall':'nox','stab':'bolt','sweep':'spread','stab stab':'freeze','stab twist':'disarm','stab sweep':'bloom','twist hold':'shield','rise rise':'gather'};
-$('#allSpells').innerHTML=Object.entries(SPELLS).filter(([,v])=>v.name).map(([k,v])=>`<tr><td>${esc(v.name)}</td><td>${esc(k.split(' ').join(' then '))}</td></tr>`).join('');
-const COMBO_MS=800,LONG_MS=1500;   // time after a move to add the next one (longer after a twist, so a hold can follow)
-function pushBlock(k,t,c){
-  if(S.dead){vib(10);sfx('deadStone');say('Your wand is cold. Hold still and breathe to wake it.');return}
-  if(t<S.frozenUntil)return;
+/* ---------- the cast gate ---------- */
+const CAST={open:false,openT:0,releaseT:0,strokes:[],holdStart:0,buildT:0,timer:0};
+function castOpen(t){
+  if(!S.started||(S.mode!=='cast'&&S.mode!=='duel'))return;
   if(!S.bond){say('The wand is still asleep. Awaken it first.');return}
-  G.seq.push(k);G.strokes.push(c||{kind:k,p:1,start:t,end:t});G.seqT=t;G.holdStart=0;vib(8);sfx('block');showSeq();
-  clearTimeout(G.timer);G.timer=setTimeout(finish,k==='twist'?LONG_MS:COMBO_MS);
+  clearTimeout(CAST.timer);Object.assign(CAST,{open:true,openT:t,releaseT:0,strokes:[],holdStart:0,buildT:t});
+  vib(15);sfx('open');showCast();
 }
-function holdCheck(t){
-  if(!G.seq.length||G.seq[G.seq.length-1]==='hold'||t-G.seqT<250||!SPELLS[G.seq.join(' ')+' hold'])return;
-  if(S.steady>.82&&M.rotMag<25&&M.linMag<.6){G.holdStart=G.holdStart||t;if(t-G.holdStart>900){G.seq.push('hold');G.strokes.push({kind:'hold',p:1});G.holdStart=0;vib(8);sfx('block');showSeq();clearTimeout(G.timer);G.timer=setTimeout(finish,250)}}else G.holdStart=0;
+function castRelease(t){
+  if(!CAST.open)return;CAST.open=false;CAST.releaseT=t;
+  CAST.timer=setTimeout(()=>finalizeCast(),300);
 }
-function showSeq(){$('#seq').textContent=G.strokes.map(c=>c.kind+(c.f?' '+Math.round(c.p*100)+'%':'')).join(' · ')}
-function finish(){
-  const key=G.seq.join(' '),strokes=G.strokes.filter(c=>c.f);G.seq=[];G.strokes=[];showSeq();const sp=SPELLS[key];
-  if(!sp){const p=pat();rough(p,160);vib(p.a);sfx('fizzle');say(key.split(' ').length>2?'Too many moves at once. Two at most.':'That shape is not a spell yet. Try another combination.');return}
-  if(sp.fizzle){const p=pat();rough(p,220);vib(p.a);sfx('fizzle');say(sp.fizzle);return}
-  if(S.reserve<sp.cost){vib([20,40,20]);sfx('fizzle');say('Too drained. Hold still to recover, or Gather your strength.');return}
-  // power: steadiness before the first move (preparation) and after the last (a settled finish), how clear the intent was,
-  // and whether the grip was relaxed. The big movement itself never counts against you.
-  const first=strokes[0],last=strokes[strokes.length-1],t=now();
+function castCancel(){CAST.open=false;clearTimeout(CAST.timer);CAST.strokes=[];CAST.openT=0}
+function finalizeCast(){
+  const t=now();
+  if(ST.cur&&ST.cur.start>=CAST.openT&&ST.cur.start<=CAST.releaseT)endStroke(t,0);
+  while(ST.pending.length){const c=ST.pending.shift();c.evalAt=t;evalStroke(c,t)}
+  let s=CAST.strokes.slice();CAST.strokes=[];CAST.openT=0;
+  s=filterRebounds(s);
+  $('#seq').textContent=s.map(c=>c.kind).join(' · ');
+  if(!s.length)return;   // released with no moves: nothing happens
+  castSpell(s.map(c=>c.kind),s,'held');
+}
+// a weaker opposite motion right before or after a strong move is a wind-up or a rebound, not a move
+function filterRebounds(s){
+  let changed=true;
+  while(changed){changed=false;
+    for(let i=0;i<s.length;i++){const x=s[i];if(x.kind==='hold')continue;
+      for(const j of[i-1,i+1]){const y=s[j];if(!y||y.kind==='hold')continue;
+        const gap=j<i?x.start-y.end:y.start-x.end;
+        if(y.axis===x.axis&&y.sign!==x.sign&&gap<350&&x.peak<.7*y.peak){s.splice(i,1);changed=true;break}}
+      if(changed)break}}
+  return s;
+}
+function showCast(){$('#seq').textContent=(CAST.open?'◇ ':'')+CAST.strokes.map(c=>c.kind).join(' · ')}
+function holdCheckCast(t){
+  if(!CAST.open)return;
+  const s=CAST.strokes;
+  // the gathering hum while the spell is open and you are calm (this is also how a Guardian builds)
+  if(!s.length&&t-CAST.buildT>3000&&S.steady>.7){CAST.buildT=t;sfx('guardBuild',S.steady)}
+  if(!s.length||s[s.length-1].kind==='hold'||s.length>=4)return;
+  const lastEnd=s[s.length-1].end||t;if(t-lastEnd<250||ST.cur)return;
+  if(S.steady>.82&&M.rotMag<25&&M.linMag<.6){CAST.holdStart=CAST.holdStart||t;
+    if(t-CAST.holdStart>1000){s.push({kind:'hold',p:1,start:t,end:t});CAST.holdStart=0;vib(10);sfx('holdTick');showCast()}}
+  else CAST.holdStart=0;
+}
+
+/* ---------- free casting (Master): the wand trusts your intent without the hold ---------- */
+const G={seq:[],strokes:[],seqT:0,nearT:0,holdStart:0,timer:0,lastCast:null};
+function freeCasting(){return S.bond&&!CAST.open&&!CAST.openT&&effLevel()>=2}
+function freeStroke(c,t){
+  const th=threshold();
+  if(c.p>=th){G.seq.push(c.kind);G.strokes.push(c);G.seqT=t;vib(8);sfx('block');$('#seq').textContent=G.seq.join(' · ');
+    clearTimeout(G.timer);G.timer=setTimeout(freeFinish,c.kind==='twist'?1500:800)}
+  else if(c.p>=th-.18){vib(12);sfx('near')}
+}
+function holdCheckFree(t){
+  if(!G.seq.length||G.seq[G.seq.length-1]==='hold'||t-G.seqT<250||G.seq.length>=4)return;
+  if(S.steady>.82&&M.rotMag<25&&M.linMag<.6){G.holdStart=G.holdStart||t;if(t-G.holdStart>1000){G.seq.push('hold');G.strokes.push({kind:'hold',p:1,start:t,end:t});G.holdStart=0;vib(10);sfx('holdTick');clearTimeout(G.timer);G.timer=setTimeout(freeFinish,250)}}else G.holdStart=0;
+}
+function freeFinish(){const k=G.seq,s=G.strokes;G.seq=[];G.strokes=[];if(!k.length)return;castSpell(k,filterRebounds(s).length===s.length?k:filterRebounds(s).map(c=>c.kind),'free')}
+
+/* ---------- casting a spell ---------- */
+function fizzle(msg,rec){const p=pat();rough(p,200);vib(p.a);sfx('fizzle');say(msg);if(rec)recordCast({ok:false,q:.3,pre:S.steady,n:rec,name:''})}
+function castSpell(kinds,strokes,how){
+  const t=now(),key=kinds.join(' '),n=kinds.length,real=strokes.filter(c=>c.f);
+  const bound=S.dead||t<S.frozenUntil;
+  if(bound&&key!=='twist twist'){if(S.dead){vib(10);sfx('deadStone');say('Your wand is cold. Hold still and breathe, or turn back the binding.')}else say('Frozen. Only a double turn can break it.');return}
+  if(n>4)return fizzle('Too many moves for any spell.',n);
+  const lvl=effLevel(),allowed=maxMoves();
+  if(n>allowed){
+    const couldIf=STATS.mastery>=n-2&&STATS.sharp>=.7;
+    return fizzle(couldIf?'You are too unsettled for a spell that long right now. Calm yourself first.':'That is more than the wand can hold right now.',n);
+  }
+  const sp=resolveSpell(kinds);
+  if(!sp)return fizzle(n>=3?'Those moves do not hold together as a spell.':'That shape is not a spell yet.',n);
+  if(sp.fizzle)return fizzle(sp.fizzle,n);
+  // power: steadiness before the first move and after the last, quality of the moves, a relaxed grip, mastery and sharpness
+  const first=real[0],last=real[real.length-1];
   const pre=first?avgSteady(first.start-1000,first.start-200):S.steady,post=last?avgSteady(last.end+350,last.end+650):S.steady;
-  const clear=strokes.length?strokes.reduce((s,c)=>s+c.p,0)/strokes.length:.7,tight=strokes.some(c=>c.tight);
-  const power=clamp((.45+.9*(.6*pre+.4*post))*(.75+.4*clear)*(tight?.8:1)*(S.handsOff?.5:1)*(sp.boost||1),.2,1.5);
+  const q=real.length?real.reduce((s,c)=>s+c.p,0)/real.length:.8,tight=real.some(c=>c.tight);
+  const boost=1+[0,.15,.3][effMastery()]*STATS.sharp,charged=t<S.chargeUntil?1.25:1;
+  let power=clamp((.45+.9*(.6*pre+.4*post))*(.75+.4*q)*(tight?.8:1)*(S.handsOff?.5:1)*boost*charged*(sp.pm||1),.2,1.5);
+  if(charged>1)S.chargeUntil=0;
+  if(sp.guardian)return castGuardian(sp,{pre,q,tight,real,how,n});
+  if(S.reserve<sp.cost){vib([20,40,20]);sfx('fizzle');say('Too drained. Hold still to recover, or cast Gather.');return}
   const wob=pre<.3;
-  S.reserve-=sp.cost;vib(wob?[20,30,20,30,20]:sp.feel);sfx(wob?'wobble':SOUND[key],clamp(power/1.2,.4,1));if(sp.fx)sp.fx();
-  if(sp.tone!=null&&S.mode==='duel'&&ac)emit(sp.tone,power,sp.tone===1&&sp.boost);
+  S.reserve=clamp(S.reserve-sp.cost+(sp.gain||0),0,100);
+  vib(wob?[20,30,20,30,20]:sp.feel);sfx(wob?'wobble':sp.snd,clamp(power/1.2,.4,1));
+  applyEffect(sp,power);
   flash(wob?'#8a87a8':'#ffc861',.35);
   say(sp.name+' · power '+Math.round(power*100)+(wob?'. A wobble: you were unsteady.':tight?'. Your grip was too tight.':''));
-  // learn from it: if no shake follows, these moves were meant
-  const cast={t,strokes,undone:false};G.lastCast=cast;
-  setTimeout(()=>{if(!cast.undone)strokes.forEach(c=>learn(c.f,1,.6))},1900);
+  afterCast(sp,{pre,q,real,n,power,how});
 }
+function afterCast(sp,{pre,q,real,n,power}){
+  const t=now(),cast={t,strokes:real,undone:false,rec:null};G.lastCast=cast;
+  const clean=power>=1&&pre>=.6;
+  const rec={ok:true,q,pre,n,name:sp.name,clean};cast.rec=rec;recordCast(rec);
+  setTimeout(()=>{if(!cast.undone)real.forEach(c=>learn(c.f,1,.4))},1900);
+  // a deeper resonance the first time a longer spell works at a new level
+  if(n>=3&&!STATS.reached[n-2]){STATS.reached[n-2]=true;store.set('stats',STATS);setTimeout(()=>{vib([400,120,600]);sfx('levelUp');say('The wand resonates more deeply than before.')},2600)}
+  // a spell the wand has never answered before
+  const known=store.get('known',{});
+  if(!known[sp.name]){known[sp.name]=Date.now();store.set('known',known);
+    if(!FOUNDATION.includes(sp.name)&&!sp.name.startsWith('Guardian'))setTimeout(()=>discoveryMoment(sp),700)}
+}
+function discoveryMoment(sp){
+  vib(0);S.hushUntil=now()+350;
+  setTimeout(()=>{vib([10,80,14,60,18,45,24,30,32,20,44,15,60]);sfx('discovery');S.discoverUntil=now()+6500;say('A new spell answered you: '+sp.name+'.')},350);
+}
+
+/* ---------- what spells do ---------- */
+function protectFor(factor,secs){const t=now();if(!S.prot||S.prot.until<t||factor<S.prot.factor)S.prot={factor,until:t+secs*1000}}
+let beaconTimer=0;
+function applyEffect(sp,power){
+  const t=now(),dm=sp.dm||1;
+  switch(sp.fx){
+    case 'lumos':light(true);break;
+    case 'nox':light(false);break;
+    case 'gather':S.reserve=clamp(S.reserve+25*S.steady,0,100);break;
+    case 'shield':protectFor(.4,3.5*dm);S.shieldUntil=t+3500*dm;break;
+    case 'flare':flash('#fffbe8',.9);torchBlink(2,150);break;
+    case 'glow':document.body.classList.add('lumos');setTimeout(()=>{if(!camTrack)document.body.classList.remove('lumos')},15000*dm);break;
+    case 'beacon':clearInterval(beaconTimer);let k=0;beaconTimer=setInterval(()=>{flash('#ffe8a8',.5);if(++k>=Math.round(12*dm))clearInterval(beaconTimer)},1000);break;
+    case 'dimfield':protectFor(.7,8*dm);break;
+    case 'dampen':protectFor(.6,6*dm);break;
+    case 'quiet':S.regenBoost={x:2.5,until:t+12000*dm};break;
+    case 'unwind':S.regenBoost={x:1.5,until:t+8000*dm};break;
+    case 'ground':S.resistUntil=t+10000*dm;break;
+    case 'charge':S.chargeUntil=t+10000;break;
+    case 'release':S.frozenUntil=0;if(S.dead){S.dead=false;S.deadHold=0;sfx('wake')}break;
+  }
+  if(sp.off&&S.mode==='duel'&&ac){
+    const o=sp.off,p=power,dur=o.long?.55:.28;
+    emit(o.kind,p,dur);
+    if(o.double)setTimeout(()=>emit(o.kind,p,dur),450);
+    if(o.then)setTimeout(()=>emit(o.then.kind,p*o.then.pm,.28),o.then.delay);
+    if(o.echo)setTimeout(()=>{emit(o.kind,p*.7,dur);sfx(sp.snd,.5)},1500);
+  }else if(sp.off&&sp.off.echo)setTimeout(()=>sfx(sp.snd,.5),1500);
+}
+async function torchBlink(n,ms){for(let i=0;i<n;i++){await light(true);await wait(ms);await light(false);await wait(ms)}}
+
+/* ---------- the Guardian ---------- */
+function guardSeed(){const b=S.bond||{at:1,tremor:.1};let s=Math.floor((b.at%1e6)+b.tremor*1e5)||7;return()=>{s=s*16807%2147483647;return s/2147483647}}
+function guardMotif(){const r=guardSeed(),scale=[262,294,330,392,440,524,588,660,784,880],notes=[],rh=[];
+  for(let i=0;i<4+Math.floor(r()*2);i++)notes.push(scale[Math.floor(r()*scale.length)]);for(let i=0;i<3;i++)rh.push([.18,.24,.32][Math.floor(r()*3)]);return{notes,rh}}
+function castGuardian(sp,{pre,q,tight,real,n}){
+  const t=now(),calm=avgLast(COND,20),motif=guardMotif();
+  if(COND.length<20||calm<.65){vib([20,60,20]);sfx('wisp');say('Not calm enough for a Guardian. Hold the spell open and settle first.');recordCast({ok:false,q,pre,n,name:''});return}
+  const full=calm>=.8;const cost=full?40:20;
+  if(S.reserve<cost){vib([20,40,20]);sfx('fizzle');say('Too drained for a Guardian.');return}
+  S.reserve-=cost;
+  if(!full){S.guardian={until:t+8000,blocks:0,motif,full:false};vib([60]);sfx('wisp');drawGuardian(.4);say('Only a wisp. Your calm was not deep enough.');afterCast({name:'Guardian wisp'},{pre,q,real,n,power:.6});return}
+  const secs=30+30*clamp((calm-.8)/.15);S.guardian={until:t+secs*1000,blocks:1,motif,full:true,lastGuide:0};
+  const firstTime=!STATS.guardFormed;STATS.guardFormed=true;store.set('stats',STATS);
+  const beat=Math.round(60000/Math.max(50,Math.min(100,S.hr||70)));
+  setTimeout(()=>{vib([beat*.3|0,beat*.7|0,beat*.3|0,beat*.7|0,120,60,220,60,400]);sfx('guardForm',motif.notes,motif.rh);drawGuardian(1);
+    say(firstTime?'Your Guardian has formed for the first time. It is yours alone.':'Your Guardian is with you.')},firstTime?800:200);
+  afterCast({name:'Guardian'},{pre,q,real,n,power:1.2});
+}
+function guardianActive(){return S.guardian&&now()<S.guardian.until}
+function guardianTick(t){
+  if(!S.guardian)return;
+  if(t>=S.guardian.until){sfx('guardFade',S.guardian.motif.notes);say('Your Guardian fades.');S.guardian=null;return}
+  if(S.guardian.full&&avgLast(COND,10)<.4){sfx('guardFade',S.guardian.motif.notes);say('Your Guardian slipped away: you lost your calm.');S.guardian=null;return}
+  if(S.guardian.full&&avgLast(COND,5)<.45&&t-(S.guardian.lastGuide||0)>8000){S.guardian.lastGuide=t;sfx('motif',S.guardian.motif.notes,S.guardian.motif.rh,true);vib([300,500,300,500,300]);say('Your Guardian steadies you. Breathe with it.')}
+}
+// the Guardian's light: a shape drawn from your own signature, different for every wizard
+function drawGuardian(strength){
+  const c=$('#gcanvas'),W=innerWidth,H=innerHeight,d=devicePixelRatio||1;c.width=W*d;c.height=H*d;const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);
+  const r=guardSeed(),a=1+Math.floor(r()*4),b=a+1+Math.floor(r()*3),ph=r()*Math.PI,hue=180+r()*80,t0=now(),dur=4500;
+  c.style.opacity=1;
+  (function step(){const k=(now()-t0)/dur;if(k>1){c.style.opacity=0;x.clearRect(0,0,W,H);return}
+    x.clearRect(0,0,W,H);const R=Math.min(W,H)*.32*(.6+.4*Math.min(1,k*3)),alpha=strength*(k<.2?k/.2:1-(k-.2)/.8);
+    x.lineWidth=2.2;x.strokeStyle=`hsla(${hue},90%,75%,${alpha})`;x.shadowColor=`hsla(${hue},100%,70%,${alpha})`;x.shadowBlur=18;x.beginPath();
+    for(let i=0;i<=600;i++){const u=i/600*Math.PI*2,w=now()/900;const px=W/2+R*Math.sin(a*u+ph+w*.3),py=H*.4+R*.8*Math.sin(b*u+w*.2);i?x.lineTo(px,py):x.moveTo(px,py)}
+    x.stroke();requestAnimationFrame(step)})();
+}
+
+/* ---------- learning from a shake ---------- */
+function onShake(t){
+  const lc=G.lastCast;
+  if(lc&&t-lc.t<1800&&!lc.undone){lc.undone=true;lc.strokes.forEach(c=>learn(c.f,0,1));if(lc.rec){lc.rec.ok=false;store.set('stats',STATS)}vib([15,15,15]);say('Noted. The wand will not take that as a spell next time.')}
+  G.seq=[];G.strokes=[];clearTimeout(G.timer);ST.pending=[];ST.cur=null;ST.mute=t+1200;
+  if(CAST.open)CAST.strokes=[];
+}
+
 let camTrack=null;
 async function light(on){
   document.body.classList.toggle('lumos',on);
@@ -418,17 +644,19 @@ async function light(on){
 function flash(col,op){const f=$('#flash');f.style.background=`radial-gradient(circle at 50% 30%,${col},rgba(0,0,0,0) 70%)`;f.style.opacity=op;setTimeout(()=>f.style.opacity=0,260)}
 function renderBook(){
   const rel=CUES.map(c=>[c,IW[c]/W0[c]]).sort((x,y)=>y[1]-x[1]);
-  $('#profile').textContent=IW.n<20?'Still getting to know you. It learns from every spell you cast, every move that was just movement, and every shake that says "not that one".':
-    'From '+IW.n+' moments so far, your intent shows most in '+CUE_NAMES[rel[0][0]]+' and '+CUE_NAMES[rel[1][0]]+'.';
+  $('#profile').textContent=IW.n<20?'Still getting to know how you move. It learns from every spell you cast and every shake that says "not that one".':
+    'From '+IW.n+' moments so far, your moves show most in '+CUE_NAMES[rel[0][0]]+' and '+CUE_NAMES[rel[1][0]]+'.';
   $('#bars').innerHTML=CUES.map(c=>`<div class="bar"><span>${esc(c)}</span><div class="meter"><i style="width:${Math.round(IW[c]/4*100)}%"></i></div></div>`).join('');
+  const known=Object.keys(store.get('known',{}));
+  $('#known').innerHTML=known.length?known.map(n=>`<li>${esc(n)}</li>`).join(''):'<li class="small">None yet.</li>';
 }
 
 /* ---------- duel: near-ultrasonic carrier ---------- */
 const FREQ={A:[17600,17850,18100,18350],B:[18700,18950,19200,19450]},TEST={A:17350,B:19700};
-const NAMES=['Focus bolt','Spread wave','Disarm','Freeze'];
-function emit(i,power,long){
-  const f=typeof i==='number'&&i<10?FREQ[S.ch][i]:i;if(ac.state!=='running')ac.resume();
-  const o=ac.createOscillator(),g=ac.createGain(),T=ac.currentTime,dur=(i===1||long)?.5:.28,peak=clamp(.2+.8*power/1.5,.2,1);
+const NAMES=['Bolt','Wave','Disarm','Freeze'];
+function emit(i,power,dur){
+  const f=i<10?FREQ[S.ch][i]:i;if(ac.state!=='running')ac.resume();dur=dur||.28;
+  const o=ac.createOscillator(),g=ac.createGain(),T=ac.currentTime,peak=clamp(.2+.8*power/1.5,.2,1);
   o.frequency.value=f;g.gain.setValueAtTime(0,T);g.gain.linearRampToValueAtTime(peak,T+.025);g.gain.setValueAtTime(peak,T+dur-.025);g.gain.linearRampToValueAtTime(0,T+dur);
   o.connect(g).connect(ac.destination);o.start(T);o.stop(T+dur+.03);
 }
@@ -445,14 +673,16 @@ function received(i,ex){
 }
 const hits=[];
 function applyHit(i,s){
-  const t=now(),shield=t<S.shieldUntil;if(shield)s*=.4;let note='';
+  const t=now(),prot=S.prot&&t<S.prot.until?S.prot.factor:1,guard=guardianActive();let note='';
+  if(prot<1){s*=prot;note=prot<=.4?'shield softened it':'dampened'}
   flash(i===3?'#7cc0ff':'#ff5c7a',.25+.45*s);
   if(i===0){vib(Math.round(60+140*s));sfx('hitBolt',s);S.reserve=clamp(S.reserve-12*s,0,100)}
   if(i===1){vib(Math.round(120+220*s));sfx('hitSpread',s);S.reserve=clamp(S.reserve-9*s,0,100)}
-  if(i===3&&s>.2){S.frozenUntil=t+1200+1800*s;vib(0);sfx('hitFreeze',s);note='frozen'}
-  if(i===2){if(s<.3||shield){vib([25,25,25]);sfx('softened');note='glanced off'}else if(S.steady>.85){vib([30,30,30,30]);sfx('held');note='you held your wand';say('You held your wand!')}
-    else{S.dead=true;S.deadHold=0;vib(480);sfx('hitDisarm');note='disarmed';say('Disarmed. Your wand has gone cold and heavy. Hold still and breathe to wake it.')}}
-  if(shield){vib([20,20,20,20,20]);sfx('softened');note=(note?note+', ':'')+'shield softened it'}
+  if(i===3&&s>.2){
+    if(guard&&S.guardian.blocks>0){S.guardian.blocks--;sfx('guardAbsorb',S.guardian.motif.notes[0]);vib([40,40,40]);note='your Guardian blocked it'}
+    else{let ms=(1200+1800*s)*(guard?.5:1)*(t<S.resistUntil?.5:1);S.frozenUntil=t+ms;vib(0);sfx('hitFreeze',s);note='frozen'+(guard?' (Guardian cut it short)':'')}}
+  if(i===2){if(s<.3||prot<=.4){vib([25,25,25]);sfx('softened');note='glanced off'}else if(S.steady>.85){vib([30,30,30,30]);sfx('held');note='you held your wand';say('You held your wand!')}
+    else{S.dead=true;S.deadHold=0;vib(480);sfx('hitDisarm');note='disarmed';say('Disarmed. Your wand has gone cold. Hold still and breathe, or cast a double turn to release it.')}}
   hits.unshift(`${NAMES[i]} · strength ${Math.round(s*100)}${note?' · '+note:''}`);hits.length=Math.min(hits.length,8);
   $('#duelLog').innerHTML=hits.map(h=>`<li>${esc(h)}</li>`).join('');
 }
@@ -461,36 +691,44 @@ function applyHit(i,s){
 function frame(){
   const t=now();
   if(an){an.getFloatFrequencyData(fd);roomFeatures(t);if(S.mode==='duel')listen(t)}
-  holdCheck(t);
+  holdCheckCast(t);holdCheckFree(t);
   const o=$('#orb').style;let h=45,l=30,sc=1;
   if(S.mode==='awaken'&&!S.bond){const ph=(t/1000)%10,amt=ph<5?ph/5:1-(ph-5)/5;h=lerp(222,42,S.progress);l=8+14*S.progress+18*S.progress*amt;sc=1+.07*amt*Math.max(.2,S.progress);
     if(S.hush){l=4;sc=.92}if(S.swell){const k=clamp((t-S.swell)/1500);l=20+50*k;sc=1+.25*k}}
   else if(S.mode==='awaken'){const ph=(t/1000)%10,amt=ph<5?ph/5:1-(ph-5)/5;l=20+25*S.steady*amt;sc=1+.05*amt}
-  else{l=12+30*(S.reserve/100);if(S.handsOff){h=260;sc=1+(Math.random()-.5)*.05}}
-  if(t<S.shieldUntil){h=200;l=45}
+  else{l=12+30*(S.reserve/100);if(S.handsOff){h=260;sc=1+(Math.random()-.5)*.05}if(CAST.open){l+=10;sc=1.04+.03*Math.sin(t/180)}}
+  if(S.prot&&t<S.prot.until){h=200;l=45}
+  if(guardianActive()){h=190;l=Math.max(l,40);sc*=1+.03*Math.sin(t/300)}
+  if(t<(S.hushUntil||0)){l=4;sc=.92}
+  if(t<(S.discoverUntil||0)){const k=(S.discoverUntil-t)/6500;l=30+20*Math.abs(Math.sin(t/(k>.8?150:700)));h=50}
   o.setProperty('--h',h);o.setProperty('--l',l);o.setProperty('--s',sc);
   document.body.classList.toggle('dead',S.dead);document.body.classList.toggle('frozen',t<S.frozenUntil);
   $('#resBar').style.width=S.reserve+'%';$('#stBar').style.width=S.steady*100+'%';$('#awBar').style.width=(S.bond?100:S.progress*100)+'%';
   if(S.mode==='read')drawRing();
   requestAnimationFrame(frame);
 }
+let condT=0;
 setInterval(()=>{
   if(!S.started)return;const dt=.2,t=now();
-  if(S.bond&&!G.seq.length)S.reserve=clamp(S.reserve+dt*(1+5*S.steady)*(S.handsOff?.5:1),0,100);
-  if(S.dead){if(S.steady>.8){S.deadHold+=dt;if(S.deadHold>=2.5){S.dead=false;S.deadHold=0;vib([40,60,40]);sfx('wake');say('Your wand stirs again.')}}else S.deadHold=0}
+  if(t-condT>=1000){condT=t;if(haveMotion){COND.push(S.steady);if(COND.length>180)COND.shift()}}
+  const regen=S.regenBoost&&t<S.regenBoost.until?S.regenBoost.x:1;
+  if(S.bond&&!CAST.open&&!G.seq.length)S.reserve=clamp(S.reserve+dt*(1+5*S.steady)*regen*(S.handsOff?.5:1),0,100);
+  if(S.dead){if(S.steady>.8){S.deadHold+=dt;if(S.deadHold>=(guardianActive()?1:2.5)){S.dead=false;S.deadHold=0;vib([40,60,40]);sfx('wake');say('Your wand stirs again.')}}else S.deadHold=0}
   if(S.mode==='awaken'&&!S.bond)awakenTick(dt,t);
   if(S.mode==='awaken'&&S.bond&&Math.round(t/200)%50===0){vib(Math.round(20+60*S.steady))}
-  bondTick(dt);
+  bondTick(dt);guardianTick(t);
 },200);
 function setMode(m){
   S.mode=m;vib(0);document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id==='m-'+m));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
-  $('#stage').classList.toggle('read-on',m==='read');G.seq=[];G.strokes=[];ST.cur=null;ST.pending=[];showSeq();
+  $('#stage').classList.toggle('read-on',m==='read');
+  // switching screens cancels anything half-cast, silently
+  castCancel();GR.touching=false;clearTimeout(G.timer);G.seq=[];G.strokes=[];ST.cur=null;ST.pending=[];$('#seq').textContent='';
   $('#grip').classList.toggle('show',m==='cast'||m==='duel');
   if(m==='read'&&!readTimer)readTick();
   if((m==='read'||m==='duel')&&S.noMic){say('This needs the microphone, which is blocked here. Open the wand from a web address (https) to use it.');return}
   if(m==='awaken')say(S.bond?'Rest with your wand. It hums with your steadiness.':'Hold it loosely. Breathe slowly with the glow.');
-  if(m==='cast'||m==='duel')say(S.bond?'Cast with gestures. Steadiness before a move makes it stronger.':'The wand is still asleep. Awaken it first.');
+  if(m==='cast'||m==='duel')say(S.bond?'Press and hold the pad to open a spell. Make your moves. Release to cast.':'The wand is still asleep. Awaken it first.');
   if(m==='book')renderBook();
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{if(S.started)setMode(b.dataset.m)});
@@ -501,10 +739,11 @@ $('#sens').oninput=e=>{S.sens=1/parseFloat(e.target.value)};
 function sndLabel(){$('#snd').textContent=S.soundOn?'Sound on':'Sound off'}
 $('#snd').onclick=()=>{S.soundOn=!S.soundOn;store.set('sound',S.soundOn);if(sfxOut)sfxOut.gain.value=S.soundOn?.6:0;sndLabel();sfx('block')};sndLabel();
 $('#swap').onclick=()=>{S.swap=!S.swap;store.set('swap',S.swap);say('Rise and fall swapped.')};
-$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);IW=Object.assign({},W0);store.set('intent',IW);S.progress=0;tremor=[];handWin=[];S.handsOff=false;refreshBond();renderBook();say('The bond is gone. The wand sleeps.')};
+$('#forget').onclick=()=>{S.bond=null;store.set('bond',null);IW=Object.assign({},W0);store.set('intent',IW);STATS=Object.assign({},ST8,{casts:[],clean:{},reached:[false,false,false]});store.set('stats',STATS);store.set('known',{});S.progress=0;tremor=[];handWin=[];S.handsOff=false;S.guardian=null;refreshBond();renderBook();say('The bond is gone. The wand sleeps.')};
 const notes=$('#notes');notes.value=store.get('notes','');notes.oninput=()=>store.set('notes',notes.value);
 let lock=null;async function keepAwake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.started)keepAwake()});
+$('#allSpells').innerHTML=Object.entries(BASE).filter(([k,v])=>v.name&&FOUNDATION.includes(v.name)).map(([k,v])=>`<tr><td>${esc(v.name)}</td><td>${esc(k.split(' ').join(' then '))}</td></tr>`).join('');
 $('#begin').onclick=async()=>{
   const err=$('#startErr');err.textContent='';
   if(!window.isSecureContext){err.textContent='This page needs a secure address (https) to use the microphone and sensors.';return}
@@ -515,6 +754,8 @@ $('#begin').onclick=async()=>{
   setTimeout(()=>{if(!haveMotion)say('No motion data yet. Move the phone a little. If nothing changes, this browser blocks the motion sensor here too.')},2500);
 };
 refreshBond();renderBook();requestAnimationFrame(frame);
+window.__wand={S,STATS:()=>STATS,CAST,resolveSpell,effLevel,COND,castSpell,applyHit};
+
 }
 </script>
 </body>
